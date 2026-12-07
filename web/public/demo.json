@@ -1,0 +1,334 @@
+{
+ "bpm": 72,
+ "body": {
+  "female": 1,
+  "child": 0
+ },
+ "tones": true,
+ "voice": {
+  "pressure": 9,
+  "tension": 0.5,
+  "breathiness": 0.18,
+  "brightness": 0.22,
+  "roughness": 0.1,
+  "vibratoRate": 6
+ },
+ "notes": [
+  {
+   "start": 0.0,
+   "len": 1,
+   "midi": 67,
+   "lyric": "长"
+  },
+  {
+   "start": 1.0,
+   "len": 1,
+   "midi": 64,
+   "lyric": "亭"
+  },
+  {
+   "start": 2.0,
+   "len": 2,
+   "midi": 72,
+   "lyric": "外"
+  },
+  {
+   "start": 4.0,
+   "len": 1,
+   "midi": 69,
+   "lyric": "古"
+  },
+  {
+   "start": 5.0,
+   "len": 1,
+   "midi": 72,
+   "lyric": "道"
+  },
+  {
+   "start": 6.0,
+   "len": 2,
+   "midi": 67,
+   "lyric": "边"
+  },
+  {
+   "start": 8.0,
+   "len": 1,
+   "midi": 67,
+   "lyric": "芳"
+  },
+  {
+   "start": 9.0,
+   "len": 0.5,
+   "midi": 60,
+   "lyric": "草"
+  },
+  {
+   "start": 9.5,
+   "len": 0.5,
+   "midi": 62,
+   "lyric": "碧"
+  },
+  {
+   "start": 10.0,
+   "len": 1,
+   "midi": 64,
+   "lyric": "连"
+  },
+  {
+   "start": 11.0,
+   "len": 5,
+   "midi": 62,
+   "lyric": "天"
+  },
+  {
+   "start": 18.0,
+   "len": 1,
+   "midi": 67,
+   "lyric": "晚"
+  },
+  {
+   "start": 19.0,
+   "len": 0.5,
+   "midi": 64,
+   "lyric": "风"
+  },
+  {
+   "start": 19.5,
+   "len": 0.5,
+   "midi": 67,
+   "lyric": "拂"
+  },
+  {
+   "start": 20.0,
+   "len": 1,
+   "midi": 72,
+   "lyric": "柳"
+  },
+  {
+   "start": 21.0,
+   "len": 1,
+   "midi": 71,
+   "lyric": "笛"
+  },
+  {
+   "start": 22.0,
+   "len": 1,
+   "midi": 69,
+   "lyric": "声"
+  },
+  {
+   "start": 23.0,
+   "len": 3,
+   "midi": 72,
+   "lyric": "残"
+  },
+  {
+   "start": 26.0,
+   "len": 1,
+   "midi": 67,
+   "lyric": "夕"
+  },
+  {
+   "start": 27.0,
+   "len": 0.5,
+   "midi": 62,
+   "lyric": "阳"
+  },
+  {
+   "start": 27.5,
+   "len": 0.5,
+   "midi": 64,
+   "lyric": "山"
+  },
+  {
+   "start": 28.0,
+   "len": 2,
+   "midi": 65,
+   "lyric": "外"
+  },
+  {
+   "start": 30.0,
+   "len": 4,
+   "midi": 60,
+   "lyric": "山"
+  },
+  {
+   "start": 36.0,
+   "len": 1,
+   "midi": 69,
+   "lyric": "天"
+  },
+  {
+   "start": 37.0,
+   "len": 1,
+   "midi": 72,
+   "lyric": "之"
+  },
+  {
+   "start": 38.0,
+   "len": 2,
+   "midi": 72,
+   "lyric": "涯"
+  },
+  {
+   "start": 40.0,
+   "len": 1,
+   "midi": 71,
+   "lyric": "地"
+  },
+  {
+   "start": 41.0,
+   "len": 1,
+   "midi": 69,
+   "lyric": "之"
+  },
+  {
+   "start": 42.0,
+   "len": 2,
+   "midi": 72,
+   "lyric": "角"
+  },
+  {
+   "start": 44.0,
+   "len": 1,
+   "midi": 69,
+   "lyric": "知"
+  },
+  {
+   "start": 45.0,
+   "len": 1,
+   "midi": 72,
+   "lyric": "交"
+  },
+  {
+   "start": 46.0,
+   "len": 1,
+   "midi": 69,
+   "lyric": "半"
+  },
+  {
+   "start": 47.0,
+   "len": 1,
+   "midi": 64,
+   "lyric": "零"
+  },
+  {
+   "start": 48.0,
+   "len": 4,
+   "midi": 62,
+   "lyric": "落"
+  },
+  {
+   "start": 54.0,
+   "len": 1,
+   "midi": 67,
+   "lyric": "一"
+  },
+  {
+   "start": 55.0,
+   "len": 0.5,
+   "midi": 64,
+   "lyric": "壶"
+  },
+  {
+   "start": 55.5,
+   "len": 0.5,
+   "midi": 67,
+   "lyric": "浊"
+  },
+  {
+   "start": 56.0,
+   "len": 1,
+   "midi": 72,
+   "lyric": "酒"
+  },
+  {
+   "start": 57.0,
+   "len": 1,
+   "midi": 71,
+   "lyric": "尽"
+  },
+  {
+   "start": 58.0,
+   "len": 1,
+   "midi": 69,
+   "lyric": "余"
+  },
+  {
+   "start": 59.0,
+   "len": 3,
+   "midi": 72,
+   "lyric": "欢"
+  },
+  {
+   "start": 62.0,
+   "len": 1,
+   "midi": 67,
+   "lyric": "今"
+  },
+  {
+   "start": 63.0,
+   "len": 0.5,
+   "midi": 62,
+   "lyric": "宵"
+  },
+  {
+   "start": 63.5,
+   "len": 0.5,
+   "midi": 64,
+   "lyric": "别"
+  },
+  {
+   "start": 64.0,
+   "len": 2,
+   "midi": 65,
+   "lyric": "梦"
+  },
+  {
+   "start": 66.0,
+   "len": 4,
+   "midi": 60,
+   "lyric": "寒"
+  }
+ ],
+ "curves": {
+  "vibrato": [
+   [
+    66.0,
+    0.0
+   ],
+   [
+    68.0,
+    35.0
+   ],
+   [
+    70.0,
+    35.0
+   ]
+  ],
+  "breathiness": [
+   [
+    62.0,
+    0.0
+   ],
+   [
+    66.0,
+    0.08
+   ],
+   [
+    70.0,
+    0.16
+   ]
+  ],
+  "pitch": [
+   [
+    69.0,
+    0.0
+   ],
+   [
+    70.0,
+    -40.0
+   ]
+  ]
+ }
+}

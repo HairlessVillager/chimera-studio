@@ -1,0 +1,198 @@
+//! The editor's project and how it splits into phrases.
+
+use crate::curves::{Curve, FADE};
+use crate::lyrics::{ipa, read_phrase};
+use crate::params::known;
+use crate::render::{LEAD, RenderRequest, TAIL};
+use chimera::anatomy::human::BodyMix;
+use chimera::phonetics::mandarin::MandarinLexicon;
+use chimera::phonetics::sing::SungNote;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// The voice before any curve: the source settings every phrase starts from.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VoiceSettings {
+    /// lung pressure (cmH₂O)
+    pub pressure: f64,
+    pub tension: f64,
+    pub breathiness: f64,
+    pub brightness: f64,
+    pub roughness: f64,
+    /// vibrato rate (Hz), which the `vibratoRate` lane offsets. There's no built-in vibrato depth:
+    /// the `vibrato` lane draws it (old projects' `vibrato` field is ignored).
+    pub vibrato_rate: f64,
+}
+
+impl Default for VoiceSettings {
+    /// What upstream's `chimera render notes` sings with.
+    fn default() -> Self {
+        VoiceSettings { pressure: 9.0, tension: 0.55, breathiness: 0.15, brightness: 0.25, roughness: 0.1, vibrato_rate: 6.0 }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn default_bpm() -> f64 {
+    100.0
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    /// start (beats)
+    pub start: f64,
+    /// length (beats)
+    pub len: f64,
+    pub midi: f64,
+    /// a character, toned pinyin ("hang2"), or "-" to continue the previous vowel
+    #[serde(default)]
+    pub lyric: String,
+    /// sing the note's pitch flat, without the syllable's tone
+    #[serde(default)]
+    pub no_tone: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    #[serde(default = "default_bpm")]
+    pub bpm: f64,
+    #[serde(default)]
+    pub body: BodyMix,
+    #[serde(default)]
+    pub voice: VoiceSettings,
+    /// sing Mandarin tones as bends inside notes (upstream's default)
+    #[serde(default = "yes")]
+    pub tones: bool,
+    #[serde(default)]
+    pub notes: Vec<Note>,
+    /// lane id → points (beat, value); see `params`
+    #[serde(default)]
+    pub curves: BTreeMap<String, Vec<[f64; 2]>>,
+    /// output sample rate (Hz)
+    #[serde(default = "default_fs")]
+    pub fs: f64,
+}
+
+fn default_fs() -> f64 {
+    48000.0
+}
+
+/// What the editor shows on a note.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteInfo {
+    pub pinyin: String,
+    pub ipa: String,
+    /// the phrase it is sung in (-1: not sung: no length, or covered by an earlier note)
+    pub phrase: i64,
+    /// the lyric could not be read; the note sings "a"
+    pub unread: bool,
+}
+
+/// One phrase to render: which notes, and where its audio starts on the song's timeline.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhraseJob {
+    pub notes: Vec<usize>,
+    /// song time (s) of the request's time 0
+    pub start: f64,
+    /// song time (s) of the phrase's first and last beats (for display)
+    pub from: f64,
+    pub to: f64,
+    pub request: RenderRequest,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Analysis {
+    pub phrases: Vec<PhraseJob>,
+    /// per project note, in the project's order
+    pub notes: Vec<NoteInfo>,
+    pub warnings: Vec<String>,
+}
+
+/// Split a project into phrases (at rests) and read its lyrics.
+pub fn analyze(p: &Project, lex: &MandarinLexicon) -> Analysis {
+    let spb = 60.0 / p.bpm.max(1.0);
+    let mut warnings = Vec::new();
+    for id in p.curves.keys() {
+        if !known(id) {
+            warnings.push(format!("unknown curve lane '{id}' ignored"));
+        }
+    }
+    let curves: BTreeMap<&str, Curve> = p.curves.iter().filter(|(k, _)| known(k)).map(|(k, v)| (k.as_str(), Curve::new(v))).filter(|(_, c)| !c.is_empty()).collect();
+
+    // sounding notes in time order, each cut where the next begins (one voice sings one note)
+    let mut order: Vec<usize> = (0..p.notes.len()).filter(|&i| p.notes[i].len > 0.0 && p.notes[i].midi.is_finite()).collect();
+    order.sort_by(|&a, &b| p.notes[a].start.total_cmp(&p.notes[b].start).then(a.cmp(&b)));
+    let mut sung: Vec<(usize, f64)> = Vec::new(); // (note, length in beats)
+    for (k, &i) in order.iter().enumerate() {
+        let n = &p.notes[i];
+        let mut len = n.len;
+        if let Some(&j) = order.get(k + 1) {
+            len = len.min(p.notes[j].start - n.start);
+        }
+        if len > 1e-6 {
+            sung.push((i, len));
+        }
+    }
+
+    let mut infos = vec![NoteInfo { phrase: -1, ..Default::default() }; p.notes.len()];
+    let mut phrases = Vec::new();
+    let mut a = 0;
+    while a < sung.len() {
+        // a phrase runs while each note ends where the next starts
+        let mut b = a;
+        while b + 1 < sung.len() {
+            let (i, len) = sung[b];
+            if p.notes[sung[b + 1].0].start > p.notes[i].start + len + 1e-6 {
+                break;
+            }
+            b += 1;
+        }
+        let idx: Vec<usize> = sung[a..=b].iter().map(|s| s.0).collect();
+        let lyrics: Vec<&str> = idx.iter().map(|&i| p.notes[i].lyric.as_str()).collect();
+        let readings = read_phrase(&lyrics, lex);
+        let mut notes = Vec::with_capacity(idx.len());
+        for (k, (r, &(i, len))) in readings.into_iter().zip(&sung[a..=b]).enumerate() {
+            let mut syl = r.syl;
+            if !p.tones || p.notes[i].no_tone {
+                syl.pitch.clear();
+            }
+            infos[i] = NoteInfo { pinyin: r.pinyin, ipa: ipa(&syl), phrase: phrases.len() as i64, unread: r.fallback };
+            if r.fallback {
+                warnings.push(format!("note {} ('{}') can't be read; it sings 'a'", i + 1, lyrics[k]));
+            }
+            notes.push(SungNote { midi: p.notes[i].midi, beats: len, syl });
+        }
+        let from = p.notes[idx[0]].start * spb;
+        let (li, llen) = sung[b];
+        let to = (p.notes[li].start + llen) * spb;
+        let start = from - LEAD;
+        // the curves' share of this phrase, in its own time (s from the request's 0)
+        // (the plan may run a little past the last beat: its release, a held nasal)
+        let lo = start;
+        let hi = to + TAIL + 0.5;
+        let fade = FADE / spb;
+        let mut pc = BTreeMap::new();
+        for (id, c) in &curves {
+            if let Some(pts) = c.resample(hi - lo, fade, |t| (t + start) / spb) {
+                pc.insert(id.to_string(), pts);
+            }
+        }
+        phrases.push(PhraseJob {
+            notes: idx,
+            start,
+            from,
+            to,
+            request: RenderRequest { fs: p.fs, body: p.body, bpm: p.bpm, voice: p.voice, notes, curves: pc },
+        });
+        a = b + 1;
+    }
+    Analysis { phrases, notes: infos, warnings }
+}

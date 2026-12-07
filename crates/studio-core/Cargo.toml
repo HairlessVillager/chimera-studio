@@ -1,0 +1,15 @@
+[package]
+name = "studio-core"
+description = "A note-and-curve singing editor's model over the CHIMERA engine: phrases, lyrics, curves, rendering"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+chimera.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+flate2 = "1"

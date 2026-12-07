@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>CHIMERA Studio · 物理建模歌声编辑器</title>
+  </head>
+  <body>
+    <header>
+      <div class="row">
+        <strong class="brand">CHIMERA Studio</strong>
+        <button id="rewind" title="回到开头">◀◀</button>
+        <button id="play" class="primary" title="空格">▶ 播放</button>
+        <span class="sep"></span>
+        <button id="undo" title="Ctrl+Z">撤销</button>
+        <button id="redo" title="Ctrl+Shift+Z">重做</button>
+        <span class="sep"></span>
+        <label>速度 <input id="bpm" type="number" min="30" max="300" step="1" /> BPM</label>
+        <label>吸附
+          <select id="snap">
+            <option value="1">1 拍</option>
+            <option value="0.5">1/2 拍</option>
+            <option value="0.25" selected>1/4 拍</option>
+            <option value="0.125">1/8 拍</option>
+            <option value="0">关</option>
+          </select>
+        </label>
+        <span class="sep"></span>
+        <button id="fill" title="把一段歌词按顺序填进音符（从选中的音符开始）">填词</button>
+        <span class="sep"></span>
+        <button id="demo">示例</button>
+        <button id="new">新建</button>
+        <button id="open">打开</button>
+        <button id="save">保存</button>
+        <button id="export">导出 WAV</button>
+        <input id="file" type="file" accept=".json,application/json" hidden />
+        <span class="grow"></span>
+        <span id="status"></span>
+      </div>
+      <div class="row voice">
+        <span class="group">嗓音</span>
+        <label title="0 男声 … 1 女声">女声 <input id="female" type="number" min="0" max="1" step="0.1" /></label>
+        <label title="0 成人 … 1 童声">童声 <input id="child" type="number" min="0" max="1" step="0.1" /></label>
+        <label title="肺压（cmH₂O），整体力度">气压 <input id="pressure" type="number" min="3" max="16" step="0.5" /></label>
+        <label>张力 <input id="tension" type="number" min="0" max="1" step="0.05" /></label>
+        <label>气声 <input id="breath" type="number" min="0" max="1" step="0.05" /></label>
+        <label>明亮度 <input id="bright" type="number" min="0" max="1" step="0.05" /></label>
+        <label title="抖动、粗糙">粗糙 <input id="rough" type="number" min="0" max="1" step="0.05" /></label>
+        <label>颤音速度 <input id="vrate" type="number" min="2" max="9" step="0.5" /> Hz</label>
+        <label title="按普通话声调在音符内弯曲音高"><input id="tones" type="checkbox" /> 声调</label>
+      </div>
+    </header>
+    <main>
+      <div class="roll-wrap">
+        <canvas id="roll"></canvas>
+        <input id="lyric" class="lyric" hidden autocomplete="off" />
+      </div>
+      <div id="lanes" class="lanes-bar">
+        <button id="clear-lane" class="right" title="删除当前参数的整条曲线">清空此参数</button>
+      </div>
+      <canvas id="lane"></canvas>
+    </main>
+    <footer>
+      <span id="sel"></span>
+      <label class="tone"><input id="note-tone" type="checkbox" disabled /> 本音符唱声调</label>
+      <span id="lane-hint"></span>
+      <span id="warn"></span>
+    </footer>
+    <dialog id="fill-dialog">
+      <p>输入歌词，按顺序一字一个音符填入（从选中的音符开始；没选就从头开始）。<br />汉字逐字填；带声调数字的拼音（如 <code>hang2</code>）算一个；<code>-</code> 表示延长上一个字的元音。</p>
+      <textarea id="fill-text" rows="5" placeholder="长亭外，古道边，芳草碧连天"></textarea>
+      <div class="buttons"><button id="fill-cancel">取消</button><button id="fill-ok" class="primary">填入</button></div>
+    </dialog>
+    <div class="help">
+      双击空白处添加音符 · 双击音符改歌词（回车跳到下一个）· 拖动移动 · 拖右边缘改长度 · 框选 · Delete 删除 · ↑↓ 移调（Shift 一个八度）· 滚轮上下滚动，Shift+滚轮左右，Ctrl+滚轮缩放 · 点击顶部标尺定位播放
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

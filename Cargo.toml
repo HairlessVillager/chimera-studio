@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/studio-core", "crates/studio-wasm"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+# The upstream engine, used read-only through its public API (see UPSTREAM.md).
+chimera = { path = "chimera-vocal-synth/crates/chimera" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# Same release settings as upstream: its determinism and speed numbers assume them.
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+debug = false
+
+[profile.dev]
+opt-level = 1
+
+[profile.test]
+opt-level = 3

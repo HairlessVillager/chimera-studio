@@ -1,0 +1,270 @@
+# CHIMERA Studio
+
+基于 [CHIMERA](chimera-vocal-synth/) 物理建模引擎的歌声编辑器，纯静态网页。
+用法类似钢琴卷帘加参数曲线的歌声合成软件：画音符、填歌词、画参数曲线，后台渲染成歌。
+
+目前支持普通话（汉字和带声调的拼音）。
+
+## 环境准备
+
+| 依赖 | 版本 | 用途 |
+|---|---|---|
+| Rust | 1.85+（edition 2024） | 编译 wasm 引擎 |
+| `wasm32-unknown-unknown` | — | Rust 的浏览器目标 |
+| Bun | 1.4+ | 安装依赖、跑测试、构建网页 |
+| 上游引擎 | — | 放在 `chimera-vocal-synth/`，Cargo 用路径依赖读取 |
+| Rust 依赖 | — | 已 vendor 到 `vendor/`，`.cargo/config.toml` 让 Cargo 离线读取 |
+
+Windows 工作区已经放好 Bun（`.tools\bun\bun.exe`）、上游引擎和 `vendor\`；重新克隆时按下面补齐。
+这些准备产物都在 `.gitignore` 里（`.tools/`、`vendor/`、`chimera-vocal-synth/`），不随仓库提交。
+
+### 一次性配置
+
+1. **Rust 和 wasm 目标**
+
+   ```powershell
+   rustup target add wasm32-unknown-unknown
+   ```
+
+2. **上游引擎**
+
+   把 CHIMERA 的检出放到仓库根目录的 `chimera-vocal-synth/`：
+
+   ```
+   chimera-vocal-synth/
+     crates/chimera/Cargo.toml
+     public/data/mandarin.txt.gz
+   ```
+
+   它在 `.gitignore` 里，不在本仓库的 git 历史里；`Cargo.toml` 的路径依赖固定读这个目录。
+
+3. **Rust 依赖（离线）**
+
+   本工作区已有 `vendor/`，`.cargo/config.toml` 把 crates.io 指过去，所以 cargo 不需要联网。
+   如果 `vendor/` 缺失，联网重新生成：
+
+   ```powershell
+   Move-Item .cargo\config.toml .cargo\config.toml.off
+   cargo vendor --locked vendor
+   Move-Item .cargo\config.toml.off .cargo\config.toml
+   ```
+
+   `cargo vendor` 会打印一段 source 配置；`.cargo/config.toml` 里已经就是那段。
+   `.cargo/` 本身也不在 git 里：没有它时 Cargo 直接联网取依赖，有它才走 `vendor/`。
+
+4. **网页依赖**
+
+   ```powershell
+   cd web
+   bun install
+   ```
+
+   Windows 上如果 `bun` 不在 PATH：
+
+   ```powershell
+   $env:PATH = "$PWD\.tools\bun;$env:PATH"
+   cd web
+   bun install
+   ```
+
+   `bun.lock` 已提交；CI 可以用 `bun install --frozen-lockfile`。
+
+Windows 上可以把 1、4 交给脚本：
+
+```powershell
+pwsh scripts/setup.ps1
+```
+
+它检查 Rust/wasm 目标、上游目录和 `vendor/`，缺 wasm 目标会补上，然后 `bun install`；
+上游或 `vendor/` 缺失时给出处理办法。
+
+## 本地开发
+
+Windows（推荐）：
+
+```powershell
+pwsh scripts/dev.ps1
+```
+
+脚本会把 `.tools\bun` 加进 `PATH`、把 Bun 缓存指到 `.bun-cache`、必要时 `bun install`，
+然后在 `web/` 里执行 `bun run dev`。
+
+任何平台也可以手动：
+
+```sh
+cd web
+bun run dev
+```
+
+`bun run dev` 先执行 `bun run wasm`：
+
+- `cargo build -p studio-wasm --release --target wasm32-unknown-unknown`；
+- 把 `studio_wasm.wasm`、`public/data/mandarin.txt.gz` 和两个许可证复制到 `web/public/gen/`。
+
+然后启动 Vite：<http://127.0.0.1:5318/>。
+
+- 改 `web/src/` 的 TypeScript/CSS、`web/index.html`：Vite 热更新。
+- 改 Rust 或上游引擎：重启 `bun run dev`（启动时会重新编译 wasm）。
+- 改 `web/public/demo.json`（示例曲，当前是《送别》）等静态文件：刷新页面即可。
+- 只做类型检查：`cd web && bun run typecheck`。
+
+## 构建静态文件
+
+```sh
+cd web
+bun run build
+```
+
+三步：
+
+1. `bun run wasm`：编译 wasm 并收集 `web/public/gen/`；
+2. `tsc --noEmit`：类型检查；
+3. `vite build`：把 `index.html`、`src/`、`public/` 打包进 `web/dist/`。
+
+Windows 也可以：
+
+```powershell
+pwsh scripts/build.ps1
+```
+
+它和 `bun run build` 一样，最后会检查 `index.html`、`demo.json`、`gen/studio.wasm`、
+`gen/mandarin.txt.gz`，并打印 `web/dist` 的文件数和大小。
+
+产物大致是：
+
+```
+web/dist/
+  index.html
+  assets/index-*.js
+  assets/index-*.css
+  assets/worker-*.js
+  demo.json
+  gen/studio.wasm
+  gen/mandarin.txt.gz
+  gen/CHIMERA-LICENSE.txt
+  gen/MANDARIN-PINYIN-LICENSE.txt
+```
+
+`vite.config.ts` 里 `base: "./"`，路径全是相对的，所以 `dist/` 放在域名根目录或子目录都能用，
+不需要服务端。部署时把 **`web/dist/` 里的内容** 上传到任意静态托管即可。
+
+本地预览构建结果：
+
+```sh
+cd web
+bun run preview
+```
+
+或：
+
+```powershell
+pwsh scripts/preview.ps1
+```
+
+两者都起在 <http://127.0.0.1:5319/>。
+
+部署注意：
+
+- `gen/studio.wasm` 要以 `application/wasm` 返回（常见静态托管默认如此）。MIME 不对时
+  `WebAssembly.compileStreaming` 会失败。
+- `gen/mandarin.txt.gz` 原样返回即可；如果托管端加了 `Content-Encoding: gzip`，页面也认
+  （`src/wasm.ts` 按 gzip 魔数判断，两种都行）。
+- `web/dist/` 和 `web/public/gen/` 是构建产物，已加入 `.gitignore`。
+
+## 脚本
+
+| 脚本 | 作用 |
+|---|---|
+| `scripts/setup.ps1` | Windows 一次性配置：检查 Rust/wasm 目标、上游、`vendor/`，安装网页依赖 |
+| `scripts/dev.ps1` | Windows 开发服务器（等价 `cd web && bun run dev`，端口 5318） |
+| `scripts/build.ps1` | Windows 静态构建（等价 `cd web && bun run build`，产物 `web/dist`） |
+| `scripts/preview.ps1` | 预览已构建的 `web/dist`（端口 5319） |
+| `scripts/env.ps1` | 上面几个脚本共用的环境（Bun、缓存、工具链检查），不单独运行 |
+| `scripts/build-wasm.ts` / `.sh` | 只编译 wasm 并收集 `web/public/gen/`；`bun run wasm` 调它 |
+
+PowerShell 若报“无法加载文件 … 未数字签名”，用 `-ExecutionPolicy Bypass -File` 跑任意一个脚本：
+
+```powershell
+pwsh -ExecutionPolicy Bypass -File scripts\dev.ps1
+```
+
+## 测试
+
+```sh
+cargo test --release        # 核心行为测试（studio-core）
+cd web
+bun test tests              # wasm 端到端：分析、渲染、词典
+```
+
+浏览器冒烟测试需要 Chrome/Chromium，并先构建、启动 preview：
+
+```powershell
+cd web
+bun run build
+bun run preview
+# 另开一个终端（Windows 示例）：
+$env:CHROMIUM = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+bun tools/e2e.ts http://127.0.0.1:5319/ e2e.png
+```
+
+脚本默认找 `/usr/bin/chromium`，可以用 `CHROMIUM` 指定浏览器路径。它断言了示例曲的音符数和
+分句位置，换 `demo.json` 时记得一起改 `web/tools/e2e.ts` 里的数字。
+
+## 怎么用
+
+- **音符**：双击空白处添加；拖动移动；拖右边缘改长度；框选；Delete 删除；↑↓ 移调（Shift 移八度）。
+- **歌词**：双击音符输入，回车跳到下一个。"填词"按钮可以把一整段歌词按顺序填入。
+  汉字一字一音；带数字声调的拼音（如 `hang2`）可以纠正多音字；`-` 表示延长上一个字的元音（拖腔）。
+- **乐句**：音符之间留空就是换气，每句单独渲染。只改一句，就只重渲那一句。
+- **参数曲线**：下方选择参数，左键画线，右键（或 Alt）擦除。所有曲线都是偏移量，0 表示不改。
+  橙色细线是渲染出的实际值（实际音高、实际器官位置、实际响度），用来对照着调。
+- **嗓音**：女声/童声比例、气压、张力等是全曲的基础值，曲线在它上面加减。
+- **颤音**：引擎规划里自带的颤音（长元音上 35 音分）已经去掉，颤音全靠"颤音幅度"曲线画出来；
+  "颤音频率"曲线在顶部的颤音速度上加减。旧工程里的"颤音"设置会被忽略。
+- **保存**：自动保存在浏览器里；"保存/打开"用 JSON 文件；"导出 WAV"导出整首。
+
+## 参数
+
+| 分组 | 参数 | 作用方式 |
+|---|---|---|
+| 常用 | 音高偏移、力度、张力、气声、明亮度 | 每个控制步（64 个样本）设置一次，精确 |
+| 颤音 | 颤音幅度（音分，0 起）、颤音频率（Hz，相对顶部"颤音速度"的偏移） | 同上，由声门自己的颤音产生。没有内置颤音：不画幅度就不颤 |
+| 发音器官 | 开口、唇开合、唇前突、唇展、舌位前后/高低、舌尖前后/高低、卷舌、舌根、鼻音、喉位、会厌、室带 | 加到引擎混合后的器官目标上，器官仍按自身的惯性运动 |
+
+## 已知限制
+
+- **力度往上加，响度变化不大**：引擎输出端有限幅器（0.75），加压主要让音色更用力。往下减会明显变轻。
+- **舌尖曲线只在辅音摆放舌尖的地方生效**（t、d、n、l、s 等）。其他时候舌尖跟着下巴和舌体走，
+  调下巴和舌体会把它一起带动。原因见 `UPSTREAM.md`。
+- **性别、年龄是全曲一个值**：换体型要重建整个气道，不能在曲中渐变。
+- **句与句是两个独立的"嗓子"**：两句挨得很近时，前一句的尾音和后一句的起音会叠在一起。
+- **拖动时不会实时出声**：松手后才渲染，每句几秒（句子越长越久）。播放的是按下播放那一刻已经渲染好的部分。
+- **声调默认开启**（沿用上游的处理）：每个字按普通话声调在音符内弯曲音高。觉得像在念字时，
+  可以在顶部整体关掉，或者在底部对单个音符关掉。
+
+## 结构
+
+```
+crates/studio-core/   工程模型 → 分句 → 读歌词 → 渲染（Rust，只用上游公开接口）
+  src/project.rs        工程格式、分句、每句的渲染请求
+  src/lyrics.rs         歌词 → 音节（普通话；加语言就是加前端）
+  src/curves.rs         曲线插值，每句的曲线按 5 ms 规范化采样
+  src/render.rs         渲染一句：音源曲线、器官覆盖手势、记录实际轨迹
+  tests/behaviour.rs    行为测试，也守着对上游内部行为的依赖
+  examples/render.rs    命令行渲染：cargo run --release -p studio-core --example render -- 工程.json 输出.wav
+crates/studio-wasm/   给浏览器用的 C ABI（JSON 进出，音频走 f32 缓冲区）
+web/                  静态网页（Vite + TypeScript，不用框架）
+  src/renderer.ts       一个分析线程 + 最多 4 个渲染线程，按句缓存
+  src/editor.ts         钢琴卷帘和参数区
+  public/demo.json      示例曲（"示例"按钮和首次打开时加载）
+  public/gen/           wasm 和词典，构建产物
+  tools/e2e.ts          浏览器冒烟测试
+scripts/              构建和开发脚本（见上）
+vendor/               vendored Rust 依赖（gitignore）
+chimera-vocal-synth/  上游引擎（gitignore）
+```
+
+按句缓存之所以可靠：引擎是确定性的，每句从静音开始，所以一句的声音只取决于它的渲染请求。
+请求里的曲线是按句内时间规范化采样的，曲线在别的地方怎么改都不影响这句的请求。
+
+同步上游的方法见 [UPSTREAM.md](UPSTREAM.md)。

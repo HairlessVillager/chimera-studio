@@ -1,0 +1,86 @@
+/**
+ * Smoke test of the built site in Chromium: it loads, renders the demo, edits re-render only what
+ * they touch, and nothing errors. `bun run build && bun run preview`, then
+ * `bun tools/e2e.ts [url] [screenshot.png]`.
+ */
+import { chromium } from "playwright-core";
+
+const url = process.argv[2] ?? "http://127.0.0.1:5319/";
+const shot = process.argv[3] ?? "/tmp/studio-e2e.png";
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--autoplay-policy=no-user-gesture-required"] });
+const page = await browser.newPage({ viewport: { width: 1400, height: 820 } });
+const errors: string[] = [];
+page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+page.on("pageerror", (e) => errors.push(String(e)));
+
+const fail = async (msg: string) => {
+  await page.screenshot({ path: shot });
+  console.error(`FAIL: ${msg}\nerrors: ${errors.join("\n") || "none"}\nscreenshot: ${shot}`);
+  await browser.close();
+  process.exit(1);
+};
+const status = () => page.locator("#status").textContent();
+const waitRendered = async (what: string, ms = 60000) => {
+  const t = Date.now();
+  while (Date.now() - t < ms) {
+    const s = (await status()) ?? "";
+    if (/^已渲染/.test(s)) return { s, secs: (Date.now() - t) / 1000 };
+    await page.waitForTimeout(100);
+  }
+  return fail(`${what}: still "${await status()}"`);
+};
+
+await page.goto(url);
+await page.evaluate(() => localStorage.clear());
+await page.reload();
+const first = await waitRendered("first render");
+console.log(`demo: ${first!.s} in ${first!.secs.toFixed(1)} s`);
+
+// a lane stroke over the first line re-renders that line only
+await page.click('#lanes button[data-lane="jaw"]');
+const lane = page.locator("#lane");
+const box = (await lane.boundingBox())!;
+const roll = (await page.locator("#roll").boundingBox())!;
+// 90 px per beat from x=56: the first line is beats 0..16
+const bx = (beat: number) => box.x + 56 + beat * 90;
+await page.mouse.move(bx(2), box.y + box.height * 0.3);
+await page.mouse.down();
+for (let b = 2; b <= 6; b += 0.25) await page.mouse.move(bx(b), box.y + box.height * 0.3);
+await page.mouse.up();
+await page.waitForTimeout(250);
+const during = (await status()) ?? "";
+if (!/渲染中 3\/4/.test(during)) await fail(`a stroke over line 1 should re-render it alone: "${during}"`);
+const second = await waitRendered("after a stroke");
+console.log(`stroke on line 1: "${during}" → ${second!.s} in ${second!.secs.toFixed(1)} s`);
+
+// a new note in the empty space to the right of the first line joins it
+await page.mouse.dblclick(roll.x + 56 + 14.5 * 90, roll.y + 22 + 8 * 16 + 8);
+await page.waitForTimeout(300);
+const n = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).notes.length);
+if (n !== 47) await fail(`double-click added no note (${n} notes)`);
+await waitRendered("after adding a note");
+
+// lyric edit through the input
+await page.keyboard.press("Enter");
+await page.keyboard.type("好");
+await page.keyboard.press("Escape");
+await page.waitForTimeout(200);
+
+// undo removes the note again
+await page.keyboard.press("Control+z");
+await page.waitForTimeout(300);
+const m = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).notes.length);
+if (m !== 46) await fail(`undo left ${m} notes`);
+await waitRendered("after undo");
+
+// play a moment
+await page.click("#play");
+await page.waitForTimeout(800);
+const playing = await page.locator("#play").textContent();
+if (!playing?.includes("停止")) await fail("play didn't start");
+await page.click("#play");
+
+await page.screenshot({ path: shot });
+if (errors.length) await fail(`console errors`);
+console.log(`ok, screenshot ${shot}`);
+await browser.close();
