@@ -44,11 +44,27 @@ const C = {
   play: "#ff5d73",
 };
 
+/** What a drag on the roll does: edit the notes and their lyrics, or draw the pitch curve. */
+export type EditTool = "lyric" | "pitch";
+
 type Drag =
   | { kind: "move"; x0: number; y0: number; orig: Map<number, Note>; moved: boolean }
   | { kind: "resize"; x0: number; orig: Map<number, Note>; moved: boolean }
   | { kind: "box"; x0: number; y0: number; x1: number; y1: number }
-  | { kind: "draw"; erase: boolean; lastBeat: number; lastValue: number; before: [number, number][]; lo: number; hi: number }
+  | {
+      kind: "draw";
+      /** the lane the stroke writes */
+      lane: string;
+      /** where its values are read off: the lane panel, or (pitch only) the roll's rows */
+      space: "lane" | "roll";
+      erase: boolean;
+      lastBeat: number;
+      /** last y of the canvas the stroke is on, so a jump fills the line between, not the values */
+      lastY: number;
+      before: [number, number][];
+      lo: number;
+      hi: number;
+    }
   | { kind: "seek" };
 
 export class Editor {
@@ -60,6 +76,8 @@ export class Editor {
   rowH = 16;
   snap = 0.25;
   lane = "pitch";
+  /** lyrics: the roll moves and resizes notes; pitch: the roll draws the pitch curve */
+  tool: EditTool = "lyric";
   selected = new Set<number>();
   private drag: Drag | null = null;
   private dirty = true;
@@ -112,6 +130,24 @@ export class Editor {
   private midiAt(y: number): number {
     return Math.floor(this.topMidi - (y - RULER) / this.rowH) + 1;
   }
+  /** The midi at a y of the roll, unrounded, where a note's row is centred on its own pitch. */
+  private midiAtF(y: number): number {
+    return this.topMidi - (y - RULER - this.rowH / 2) / this.rowH;
+  }
+  /** Where a midi sits on the roll: the centre of its row. */
+  private yPitch(midi: number): number {
+    return this.y(midi) + this.rowH / 2;
+  }
+  /** The note sung at `beat` (the earliest one covering it, as `defaults` reads it), or -1. */
+  private noteIndexAt(beat: number): number {
+    const notes = this.p.notes;
+    let hit = -1;
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i];
+      if (n.len > 0 && beat >= n.start && beat < n.start + n.len && (hit < 0 || n.start < notes[hit].start)) hit = i;
+    }
+    return hit;
+  }
   private snapBeat(b: number): number {
     return this.snap > 0 ? Math.round(b / this.snap) * this.snap : b;
   }
@@ -146,6 +182,12 @@ export class Editor {
     this.lyricCommit(false);
     const { x, y } = this.local(e, this.roll);
     this.roll.setPointerCapture(e.pointerId);
+    // the pitch tool draws on the roll itself: the rows are the pitches
+    if (this.tool === "pitch" && x >= KEYS && y >= RULER) {
+      this.startDraw(e, "pitch", "roll", x, y);
+      this.invalidate();
+      return;
+    }
     if (y < RULER || x < KEYS) {
       if (x >= KEYS) {
         this.host.setPlayhead(Math.max(0, this.beatToSec(this.beatAt(x))));
@@ -177,6 +219,10 @@ export class Editor {
     const d = this.drag;
     if (!d) {
       if (c === this.roll) {
+        if (this.tool === "pitch") {
+          this.roll.style.cursor = x > KEYS && y > RULER ? "crosshair" : "default";
+          return;
+        }
         const hit = x > KEYS && y > RULER ? this.noteAt(x, y) : null;
         this.roll.style.cursor = hit ? (hit.edge ? "ew-resize" : "move") : "default";
       }
@@ -234,6 +280,8 @@ export class Editor {
   }
 
   private dbl(e: MouseEvent): void {
+    // the roll draws pitch in the pitch tool; adding notes is the lyric tool's job
+    if (this.tool !== "lyric") return;
     const { x, y } = this.local(e, this.roll);
     if (x < KEYS || y < RULER) return;
     const hit = this.noteAt(x, y);
@@ -318,6 +366,15 @@ export class Editor {
 
   // ------------------------------------------------------------ the lane
 
+  /** Pick the cursor: lyrics (the roll edits notes) or pitch (the roll draws the pitch curve). */
+  setTool(t: EditTool): void {
+    this.tool = t;
+    // the roll draws pitch, so show that lane below too
+    if (t === "pitch") this.lane = "pitch";
+    this.roll.style.cursor = t === "pitch" ? "crosshair" : "default";
+    this.invalidate();
+  }
+
   /** A lane's value range and where its values sit (10 px margins). */
   private laneScale(l: Lane): { lo: number; hi: number; y: (v: number) => number } {
     const h = this.lanes.clientHeight;
@@ -332,47 +389,67 @@ export class Editor {
     return Math.max(lo, Math.min(hi, v));
   }
 
+  /**
+   * The lane's value at `y`: the panel's scale, or on the roll the pitch at that row, in cents above
+   * the note sung there. Null where the roll has no note, so the stroke skips that column.
+   */
+  private valueAt(space: "lane" | "roll", beat: number, y: number): number | null {
+    if (space === "lane") return this.laneValue(y);
+    const i = this.noteIndexAt(beat);
+    if (i < 0) return null;
+    return 100 * (this.midiAtF(y) - this.p.notes[i].midi);
+  }
+
   private laneDown(e: PointerEvent): void {
     this.lyricCommit(false);
     const { x, y } = this.local(e, this.lanes);
     if (x < KEYS) return;
     this.lanes.setPointerCapture(e.pointerId);
+    this.startDraw(e, this.lane, "lane", x, y);
+  }
+
+  /** Begin a stroke on lane `id`, its values read off `space`. */
+  private startDraw(e: PointerEvent, id: string, space: "lane" | "roll", x: number, y: number): void {
     const erase = e.button === 2 || e.altKey;
-    const b = this.beatAt(x), v = this.laneValue(y);
-    const pts = (this.p.curves[this.lane] ??= []);
-    const d: Drag = { kind: "draw", erase, lastBeat: b, lastValue: v, before: pts.map((q) => [q[0], q[1]]), lo: b, hi: b };
+    const b = this.beatAt(x);
+    const pts = (this.p.curves[id] ??= []);
+    const d: Drag = { kind: "draw", lane: id, space, erase, lastBeat: b, lastY: y, before: pts.map((q) => [q[0], q[1]]), lo: b, hi: b };
     this.drag = d;
-    if (erase) this.p.curves[this.lane] = pts.filter((q) => Math.abs(this.x(q[0]) - x) > 3);
+    if (erase) this.p.curves[id] = pts.filter((q) => Math.abs(this.x(q[0]) - x) > 3);
     else {
-      const o = this.offsetFor(b, v);
+      const v = this.valueAt(space, b, y);
+      const o = v === null ? null : this.offsetFor(id, b, v);
       if (o !== null) insert(pts, b, o, 2 / this.pxPerBeat);
     }
     this.invalidate();
   }
 
   private drawTo(x: number, y: number, d: Extract<Drag, { kind: "draw" }>): void {
-    const b = this.beatAt(x), v = this.laneValue(y);
+    const b = this.beatAt(x);
     if (Math.abs(b - d.lastBeat) * this.pxPerBeat < 2) return;
     const lo = Math.min(b, d.lastBeat), hi = Math.max(b, d.lastBeat);
-    const pts = this.p.curves[this.lane] ?? [];
+    const pts = this.p.curves[d.lane] ?? [];
     if (d.erase) {
-      this.p.curves[this.lane] = pts.filter((q) => q[0] < lo || q[0] > hi);
+      this.p.curves[d.lane] = pts.filter((q) => q[0] < lo || q[0] > hi);
     } else {
-      // the stroke replaces what was drawn under it. It draws the value itself: a line from the
-      // last point to this one, each column's offset from that column's default (every 2 px, so
-      // a fast move that skips columns still follows the line drawn, not the default's shape)
+      // the stroke replaces what was drawn under it. It draws the value itself: a straight line in
+      // the canvas from the last point to this one, each column's offset from that column's default
+      // (every 2 px, so a fast move that skips columns still follows the line drawn, not the
+      // default's shape)
       const kept = pts.filter((q) => q[0] <= lo || q[0] >= hi);
-      const steps = lane(this.lane).base.from === "render" ? Math.max(1, Math.floor(Math.abs(b - d.lastBeat) * this.pxPerBeat)) : 1;
+      const steps = lane(d.lane).base.from === "render" ? Math.max(1, Math.floor(Math.abs(b - d.lastBeat) * this.pxPerBeat)) : 1;
       for (let i = 1; i <= steps; i++) {
         const u = i / steps;
         const bb = d.lastBeat + (b - d.lastBeat) * u;
-        const o = this.offsetFor(bb, d.lastValue + (v - d.lastValue) * u);
+        const v = this.valueAt(d.space, bb, d.lastY + (y - d.lastY) * u);
+        if (v === null) continue;
+        const o = this.offsetFor(d.lane, bb, v);
         if (o !== null) insert(kept, bb, o, 0);
       }
-      this.p.curves[this.lane] = kept;
+      this.p.curves[d.lane] = kept;
     }
     d.lastBeat = b;
-    d.lastValue = v;
+    d.lastY = y;
     d.lo = Math.min(d.lo, b);
     d.hi = Math.max(d.hi, b);
   }
@@ -381,8 +458,8 @@ export class Editor {
    * The offset that puts the lane at `value` at `beat`: the value less the lane's default there.
    * Null where the lane has no default there (nothing rendered and no fallback).
    */
-  private offsetFor(beat: number, value: number): number | null {
-    const l = lane(this.lane);
+  private offsetFor(id: string, beat: number, value: number): number | null {
+    const l = lane(id);
     const base = this.defaults(l, [beat])[0] ?? (l.base.from === "render" ? l.base.fallback : undefined);
     return base === null || base === undefined ? null : value - base;
   }
@@ -393,7 +470,7 @@ export class Editor {
    * elsewhere with a slope).
    */
   private endStroke(d: Extract<Drag, { kind: "draw" }>): void {
-    const pts = this.p.curves[this.lane] ?? [];
+    const pts = this.p.curves[d.lane] ?? [];
     const eps = 3 / this.pxPerBeat;
     const fade = this.secToBeat(FADE_S);
     for (const at of [d.lo - eps, d.hi + eps]) {
@@ -402,7 +479,7 @@ export class Editor {
       const beyond = at < d.lo ? d.before.some((q) => q[0] < at) : d.before.some((q) => q[0] > at);
       if (beyond || d.erase) insert(pts, at, v, 0);
     }
-    this.p.curves[this.lane] = pts;
+    this.p.curves[d.lane] = pts;
   }
 
   clearLane(): void {
@@ -507,6 +584,8 @@ export class Editor {
       });
       g.globalAlpha = 1;
     }
+    // with the pitch tool, the line the roll edits: where the voice is told to sing
+    if (this.tool === "pitch") this.drawPitchTarget(g, w);
     // lyrics on top of the trace, pinyin above the note
     g.textBaseline = "middle";
     p.notes.forEach((n, i) => {
@@ -569,6 +648,60 @@ export class Editor {
       g.fillStyle = C.play;
       g.fillRect(Math.round(xx), 0, 1.5, h);
     }
+  }
+
+  /**
+   * With the pitch tool, the roll shows where the voice is told to sing: the default (the pitch it
+   * sings with no pitch curve) in the lane's reference blue, and the curve's value in red wherever
+   * the offset changes it — the line under the pointer as it is drawn. A line per note (the curve
+   * is cents above its note). Where the voice is unvoiced (a consonant) the default is unknown:
+   * the note's last one stands in.
+   */
+  private drawPitchTarget(g: CanvasRenderingContext2D, w: number): void {
+    const l = lane("pitch");
+    const xs: number[] = [];
+    for (let x = KEYS; x <= w; x += 1) xs.push(x);
+    const beats = xs.map((x) => this.beatAt(x));
+    const offs = beats.map((b) => curveAt(this.p.curves.pitch, b, this.secToBeat(FADE_S)));
+    const base = this.defaults(l, beats);
+    const fallback = l.base.from === "render" ? (l.base.fallback ?? 0) : 0;
+    // below this the offset changes nothing anyone can hear
+    const eps = (l.hi - l.lo) * 0.005;
+    const def = new Path2D(), edit = new Path2D();
+    let prev = -1, held = fallback, pen = false;
+    for (let i = 0; i < xs.length; i++) {
+      const ni = this.noteIndexAt(beats[i]);
+      if (ni < 0) {
+        prev = -1;
+        pen = false;
+        continue;
+      }
+      const cont = ni === prev;
+      if (!cont) held = fallback;
+      prev = ni;
+      held = base[i] ?? held;
+      const sung = this.p.notes[ni].midi + held / 100;
+      if (cont) def.lineTo(xs[i], this.yPitch(sung));
+      else def.moveTo(xs[i], this.yPitch(sung));
+      if (Math.abs(offs[i]) <= eps) {
+        pen = false;
+        continue;
+      }
+      if (cont && pen) edit.lineTo(xs[i], this.yPitch(sung + offs[i] / 100));
+      else edit.moveTo(xs[i], this.yPitch(sung + offs[i] / 100));
+      pen = true;
+    }
+    g.lineWidth = 1.25;
+    g.strokeStyle = C.ref;
+    g.stroke(def);
+    g.lineWidth = 2;
+    g.strokeStyle = C.edit;
+    g.lineCap = "round";
+    g.globalAlpha = 0.9;
+    g.stroke(edit);
+    g.globalAlpha = 1;
+    g.lineCap = "butt";
+    g.lineWidth = 1;
   }
 
   private drawLane(): void {

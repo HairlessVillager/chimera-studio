@@ -1,5 +1,5 @@
 import "./style.css";
-import { Editor } from "./editor.ts";
+import { Editor, type EditTool } from "./editor.ts";
 import { Renderer } from "./renderer.ts";
 import { FS, Player, wav } from "./audio.ts";
 import { DEFAULT_VOICE, LANES, emptyProject, lane, splitLyrics, type Project, type VoiceSettings } from "./model.ts";
@@ -160,8 +160,16 @@ function syncControls(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>("#lanes button[data-lane]")) {
     b.classList.toggle("on", b.dataset.lane === editor.lane);
   }
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#lanes button[data-tool]")) {
+    b.classList.toggle("on", b.dataset.tool === editor.tool);
+  }
   const l = lane(editor.lane);
-  $("lane-hint").textContent = `${l.label}：${l.hint}。左键画线，右键（或 Alt）擦除；画的是实际值；暗蓝线是${l.base.from === "render" ? "不画此曲线时渲染出的值" : "声音设置里的默认值"}，红线是改过的值。`;
+  const base = l.base.from === "render" ? "不画此曲线时渲染出的值" : "声音设置里的默认值";
+  // the roll draws pitch, and only in the pitch lane is what it draws the shown lane's curve
+  const rolling = editor.tool === "pitch" && l.id === "pitch";
+  $("lane-hint").textContent = rolling
+    ? `${l.label}：${l.hint}。在下面的轨道或钢琴卷帘上画：线的高度就是实际音高；右键（或 Alt）擦除；暗蓝线是${base}，红线是改过的值。`
+    : `${l.label}：${l.hint}。左键画线，右键（或 Alt）擦除；画的是实际值；暗蓝线是${base}，红线是改过的值。`;
 }
 
 /** Have the renderer render the shown lane's default, where that is a render. */
@@ -192,6 +200,19 @@ function watchLane(): void {
       box.append(b);
     }
   }
+  // the clear button is in the markup; it goes after the lanes so its `right` class ends the bar
+  box.append($("clear-lane"));
+}
+
+// the cursor: lyrics (the roll edits notes and their text) or pitch (the roll draws the curve)
+function setTool(t: EditTool): void {
+  editor.setTool(t);
+  watchLane();
+  syncControls();
+  editor.invalidate();
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>("#lanes button[data-tool]")) {
+  b.onclick = () => setTool(b.dataset.tool as EditTool);
 }
 
 $("clear-lane").onclick = () => editor.clearLane();

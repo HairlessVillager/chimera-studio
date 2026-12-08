@@ -73,6 +73,20 @@ const m = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-stu
 if (m !== 46) await fail(`undo left ${m} notes`);
 await waitRendered("after undo");
 
+// the pitch cursor draws the pitch curve on the roll itself (over 外, beats 2..4, midi 72)
+await page.click('#lanes button[data-tool="pitch"]');
+const ry = (midi: number) => roll.y + 22 + (80 - midi) * 16 + 8;
+const points = () => page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).curves.pitch.length);
+const before = await points();
+await page.mouse.move(bx(2.2), ry(74));
+await page.mouse.down();
+for (let b = 2.2; b <= 3.8; b += 0.2) await page.mouse.move(bx(b), ry(74 + (b - 2.2) * 2));
+await page.mouse.up();
+await page.waitForTimeout(250);
+if ((await points()) <= before) await fail(`the pitch cursor drew nothing (${await points()} points)`);
+await waitRendered("after a pitch stroke");
+await page.click('#lanes button[data-tool="lyric"]');
+
 // play a moment
 await page.click("#play");
 await page.waitForTimeout(800);
