@@ -19,7 +19,7 @@ export interface EditorHost {
   selectionChanged(): void;
 }
 
-const KEYS = 56;
+const KEYS = 112;
 const FONT = '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif';
 const RULER = 22;
 const MIN_LEN = 1 / 16;

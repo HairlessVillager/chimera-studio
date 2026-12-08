@@ -41,8 +41,8 @@ await page.click('#lanes button[data-lane="jaw"]');
 const lane = page.locator("#lane");
 const box = (await lane.boundingBox())!;
 const roll = (await page.locator("#roll").boundingBox())!;
-// 90 px per beat from x=56: the first line is beats 0..16
-const bx = (beat: number) => box.x + 56 + beat * 90;
+// 90 px per beat from x=112: the first line is beats 0..16
+const bx = (beat: number) => box.x + 112 + beat * 90;
 await page.mouse.move(bx(2), box.y + box.height * 0.3);
 await page.mouse.down();
 for (let b = 2; b <= 6; b += 0.25) await page.mouse.move(bx(b), box.y + box.height * 0.3);
