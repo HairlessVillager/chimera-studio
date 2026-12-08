@@ -17,6 +17,7 @@ const undo: string[] = [];
 const redo: string[] = [];
 let saved = "";
 let playhead = 0;
+let hintArea: "roll" | "lane" | null = null;
 
 const renderer = new Renderer();
 const player = new Player();
@@ -34,7 +35,7 @@ const editor = new Editor(
       editor.invalidate();
     },
     commit,
-    selectionChanged: showSelection,
+    selectionChanged: updateEditorHint,
   },
   $<HTMLCanvasElement>("roll"),
   $<HTMLCanvasElement>("lane"),
@@ -102,7 +103,6 @@ function load(p: SavedProject, record = true): void {
   editor.selected.clear();
   editor.fitPitch();
   changed();
-  showSelection();
 }
 
 function step(from: string[], to: string[]): void {
@@ -113,7 +113,6 @@ function step(from: string[], to: string[]): void {
   saved = s;
   editor.selected = new Set([...editor.selected].filter((i) => i < project.notes.length));
   changed();
-  showSelection();
 }
 
 // ------------------------------------------------------------ playback
@@ -180,14 +179,7 @@ function syncControls(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>("#lanes button[data-tool]")) {
     b.classList.toggle("on", b.dataset.tool === editor.tool);
   }
-  const l = lane(editor.lane);
-  if (l.id === "pitch") {
-    const rollHint = editor.tool === "pitch" ? "钢琴卷帘可按音高行直接绘制。" : "";
-    $("lane-hint").textContent = `${l.hint}。蓝线是默认音高偏移，红线是你画的偏移。左键在音符范围内绘制，右键或 Alt 删点。${rollHint}`;
-    return;
-  }
-  const base = l.id === "vibrato" ? "0（不颤）" : l.default ? "顶部的声音设置" : "引擎规划的器官目标";
-  $("lane-hint").textContent = `${l.label}：${l.hint}。左键画绝对值，右键（或 Alt）删点。蓝线是默认值（${base}），红线是你画的值。`;
+  updateEditorHint();
 }
 
 // lane buttons
@@ -274,25 +266,62 @@ $("fill-cancel").onclick = () => $<HTMLDialogElement>("fill-dialog").close();
 
 // ------------------------------------------------------------ status
 
-function showSelection(): void {
-  const a = renderer.analysis;
-  const sel = [...editor.selected];
-  if (sel.length === 1) {
-    const n = project.notes[sel[0]];
-    const info = a?.notes[sel[0]];
-    $("sel").textContent = n ? `「${n.lyric}」 ${info?.pinyin ?? ""} [${info?.ipa ?? ""}]  ${n.len} 拍` : "";
-  } else {
-    $("sel").textContent = sel.length ? `选中 ${sel.length} 个音符` : "";
+function editorHint(): string {
+  if (document.activeElement === $("lyric")) {
+    return "编辑歌词 · Enter 或 Tab 跳到下一个音符 · Esc 取消";
+  }
+  if (hintArea === "lane") {
+    const l = lane(editor.lane);
+    const draw = l.id === "pitch" ? "在音符范围内绘制" : "左键绘制绝对值";
+    return `${l.label} · ${l.hint} · ${draw} · 右键或 Alt 删点 · 蓝线为默认值，红线为曲线值`;
+  }
+  if (editor.tool === "pitch") {
+    return "音高工具 · 沿钢琴卷帘的音高行绘制 · 右键或 Alt 删点 · 点击标尺定位播放";
+  }
+  if (editor.selected.size) {
+    const [index] = editor.selected;
+    const note = project.notes[index];
+    const info = renderer.analysis?.notes[index];
+    const actions = "↑↓ 移调（Shift 八度） · Delete 删除";
+    if (editor.selected.size === 1 && note) {
+      return [`「${note.lyric}」`, info?.pinyin, info?.ipa && `[${info.ipa}]`, `${note.len} 拍`, "Enter 改歌词", actions]
+        .filter(Boolean).join(" · ");
+    }
+    return `选中 ${editor.selected.size} 个音符 · ${actions}`;
+  }
+  if (hintArea === "roll") {
+    return "双击添加音符或改歌词 · 拖动音符移动、拖右缘改长度 · 拖空白处框选 · Shift+滚轮左右滚动、Ctrl+滚轮缩放 · 点击标尺定位播放";
+  }
+  return "空格播放或停止 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做";
+}
+
+function updateEditorHint(): void {
+  const warning = renderer.error || (hintArea === null ? renderer.analysis?.warnings.join("；") : "");
+  const text = warning || editorHint();
+  const footer = $("editor-hint");
+  footer.classList.toggle("warning", Boolean(warning));
+  footer.textContent = text;
+  footer.title = text;
+}
+
+for (const [selector, area] of [[".roll-wrap, .lane-tools", "roll"], ["#lane, #lane-parameters", "lane"]] as const) {
+  for (const element of document.querySelectorAll(selector)) {
+    element.addEventListener("pointerenter", () => {
+      hintArea = area;
+      updateEditorHint();
+    });
+    element.addEventListener("pointerleave", () => {
+      hintArea = null;
+      updateEditorHint();
+    });
   }
 }
+$("lyric").addEventListener("focus", updateEditorHint);
+$("lyric").addEventListener("blur", updateEditorHint);
 
 renderer.onChange = () => {
   const { done, total } = renderer.progress();
-  const a = renderer.analysis;
-  const warn = renderer.error || (a?.warnings.length ? a.warnings.join("；") : "");
   $("status").textContent = total ? (done < total ? `渲染中 ${done}/${total} 句（${renderer.threads} 线程）` : `已渲染 ${total} 句`) : "没有音符";
-  $("warn").textContent = warn;
-  showSelection();
   syncControls();
   editor.invalidate();
 };
@@ -316,14 +345,13 @@ window.addEventListener("keydown", (e) => {
   } else if (mod && e.key.toLowerCase() === "a") {
     e.preventDefault();
     editor.selected = new Set(project.notes.map((_, i) => i));
-    showSelection();
+    updateEditorHint();
     editor.invalidate();
   } else if (e.key === "Delete" || e.key === "Backspace") {
     if (!editor.selected.size) return;
     project.notes = project.notes.filter((_, i) => !editor.selected.has(i));
     editor.selected.clear();
     commit();
-    showSelection();
   } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && editor.selected.size) {
     e.preventDefault();
     const d = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 12 : 1);

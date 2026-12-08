@@ -54,19 +54,12 @@
       </div>
       <canvas id="lane"></canvas>
     </main>
-    <footer>
-      <span id="sel"></span>
-      <span id="lane-hint"></span>
-      <span id="warn"></span>
-    </footer>
+    <footer id="editor-hint">空格播放或停止 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做</footer>
     <dialog id="fill-dialog">
       <p>输入歌词，按顺序一字一个音符填入（从选中的音符开始；没选就从头开始）。<br />汉字逐字填；带声调数字的拼音（如 <code>hang2</code>）算一个；<code>-</code> 表示延长上一个字的元音。</p>
       <textarea id="fill-text" rows="5" placeholder="长亭外，古道边，芳草碧连天"></textarea>
       <div class="buttons"><button id="fill-cancel">取消</button><button id="fill-ok" class="primary">填入</button></div>
     </dialog>
-    <div class="help">
-      双击空白处添加音符 · 双击音符改歌词（回车跳到下一个）· 拖动移动 · 拖右边缘改长度 · 框选 · Delete 删除 · ↑↓ 移调（Shift 一个八度）· 滚轮上下滚动，Shift+滚轮左右，Ctrl+滚轮缩放 · 点击顶部标尺定位播放 · 空格播放或停止 · Ctrl+Z 撤销，Ctrl+Shift+Z 重做
-    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
