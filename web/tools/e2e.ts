@@ -41,8 +41,9 @@ await page.click('#lanes button[data-lane="jaw"]');
 const lane = page.locator("#lane");
 const box = (await lane.boundingBox())!;
 const roll = (await page.locator("#roll").boundingBox())!;
-// 90 px per beat from x=112: the first line is beats 0..16
-const bx = (beat: number) => box.x + 112 + beat * 90;
+// 90 px per beat from the key strip's edge (56 px) and one row per semitone (32 px)
+const KEYS = 56, RULER = 22, ROW = 32, PX = 90;
+const bx = (beat: number) => box.x + KEYS + beat * PX;
 await page.mouse.move(bx(2), box.y + box.height * 0.3);
 await page.mouse.down();
 for (let b = 2; b <= 6; b += 0.25) await page.mouse.move(bx(b), box.y + box.height * 0.3);
@@ -54,7 +55,7 @@ const second = await waitRendered("after a stroke");
 console.log(`stroke on line 1: "${during}" → ${second!.s} in ${second!.secs.toFixed(1)} s`);
 
 // a new note in the empty space to the right of the first line joins it
-await page.mouse.dblclick(roll.x + 56 + 14.5 * 90, roll.y + 22 + 8 * 16 + 8);
+await page.mouse.dblclick(roll.x + KEYS + 14.5 * PX, roll.y + RULER + 8 * ROW + ROW / 2);
 await page.waitForTimeout(300);
 const n = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).notes.length);
 if (n !== 47) await fail(`double-click added no note (${n} notes)`);
@@ -75,12 +76,25 @@ await waitRendered("after undo");
 
 // the pitch cursor draws the pitch curve on the roll itself (over 外, beats 2..4, midi 72)
 await page.click('#lanes button[data-tool="pitch"]');
-const ry = (midi: number) => roll.y + 22 + (80 - midi) * 16 + 8;
+// the roll fits the notes in view when a project loads (Editor.fitPitch), so its top row is not
+// the default 80: work it out the same way to put the stroke two semitones under the note
+const top = await page.evaluate(
+  ({ row, ruler }) => {
+    const p = JSON.parse(localStorage.getItem("chimera-studio:project")!);
+    const midis = p.notes.filter((n: { len: number }) => n.len > 0).map((n: { midi: number }) => n.midi);
+    const hi = Math.max(...midis), lo = Math.min(...midis);
+    const rows = Math.max(4, Math.floor((document.getElementById("roll")!.clientHeight - ruler) / row));
+    const spare = Math.max(0, rows - (hi - lo + 1));
+    return Math.max(40, Math.min(108, hi + Math.min(4, Math.floor(spare / 2))));
+  },
+  { row: ROW, ruler: RULER },
+);
+const ry = (midi: number) => roll.y + RULER + (top - midi) * ROW + ROW / 2;
 const points = () => page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).curves.pitch.length);
 const before = await points();
-await page.mouse.move(bx(2.2), ry(74));
+await page.mouse.move(bx(2.2), ry(70));
 await page.mouse.down();
-for (let b = 2.2; b <= 3.8; b += 0.2) await page.mouse.move(bx(b), ry(74 + (b - 2.2) * 2));
+for (let b = 2.2; b <= 3.8; b += 0.2) await page.mouse.move(bx(b), ry(70 - (b - 2.2) * 2));
 await page.mouse.up();
 await page.waitForTimeout(250);
 if ((await points()) <= before) await fail(`the pitch cursor drew nothing (${await points()} points)`);

@@ -75,6 +75,7 @@ function load(p: Project, record = true): void {
   project = next;
   saved = JSON.stringify(project);
   editor.selected.clear();
+  editor.fitPitch();
   changed();
   showSelection();
 }

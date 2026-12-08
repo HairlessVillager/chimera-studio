@@ -19,7 +19,7 @@ export interface EditorHost {
   selectionChanged(): void;
 }
 
-const KEYS = 112;
+const KEYS = 56;
 const FONT = '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif';
 const RULER = 22;
 const MIN_LEN = 1 / 16;
@@ -73,7 +73,7 @@ export class Editor {
   scroll = 0;
   /** midi of the top row */
   topMidi = 80;
-  rowH = 16;
+  rowH = 32;
   snap = 0.25;
   lane = "pitch";
   /** lyrics: the roll moves and resizes notes; pitch: the roll draws the pitch curve */
@@ -174,6 +174,19 @@ export class Editor {
       this.scroll = Math.max(0, b - w * 0.1);
       this.invalidate();
     }
+  }
+
+  /** Scroll vertically so the notes are in view: as much of their range as the roll holds. */
+  fitPitch(): void {
+    const notes = this.p.notes.filter((n) => n.len > 0);
+    if (!notes.length) return;
+    const hi = Math.max(...notes.map((n) => n.midi));
+    const lo = Math.min(...notes.map((n) => n.midi));
+    const rows = Math.max(4, Math.floor((this.roll.clientHeight - RULER) / this.rowH));
+    // the rows left over after the notes' own range go half above them, at most four
+    const spare = Math.max(0, rows - (hi - lo + 1));
+    this.topMidi = Math.max(40, Math.min(108, hi + Math.min(4, Math.floor(spare / 2))));
+    this.invalidate();
   }
 
   // ------------------------------------------------------------ pointer: roll
