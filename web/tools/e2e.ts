@@ -35,6 +35,9 @@ await page.evaluate(() => localStorage.clear());
 await page.reload();
 const first = await waitRendered("first render");
 console.log(`demo: ${first!.s} in ${first!.secs.toFixed(1)} s`);
+if (await page.locator("header :is(#rewind, #play, #undo, #redo)").count()) {
+  await fail("removed controls are still in the header");
+}
 
 // a lane stroke over the first line re-renders that line only
 await page.click('#lanes button[data-lane="jaw"]');
@@ -101,12 +104,24 @@ if ((await points()) <= before) await fail(`the pitch cursor drew nothing (${awa
 await waitRendered("after a pitch stroke");
 await page.click('#lanes button[data-tool="lyric"]');
 
-// play a moment
-await page.click("#play");
-await page.waitForTimeout(800);
-const playing = await page.locator("#play").textContent();
-if (!playing?.includes("停止")) await fail("play didn't start");
-await page.click("#play");
+// Space starts and stops playback without a toolbar button.
+const audio = await page.evaluateHandle(() => {
+  const calls = { started: 0, stopped: 0 };
+  const { start, stop } = AudioBufferSourceNode.prototype;
+  AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+    start.apply(this, args);
+    calls.started++;
+  };
+  AudioBufferSourceNode.prototype.stop = function (...args: Parameters<typeof stop>) {
+    stop.apply(this, args);
+    calls.stopped++;
+  };
+  return calls;
+});
+await page.keyboard.press("Space");
+if (!(await audio.jsonValue()).started) await fail("Space didn't start playback");
+await page.keyboard.press("Space");
+if (!(await audio.jsonValue()).stopped) await fail("Space didn't stop playback");
 
 await page.screenshot({ path: shot });
 if (errors.length) await fail(`console errors`);

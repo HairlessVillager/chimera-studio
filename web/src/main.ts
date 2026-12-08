@@ -116,19 +116,16 @@ function step(from: string[], to: string[]): void {
 function play(): void {
   const { samples, origin } = renderer.mix(FS);
   player.play(samples, origin, playhead);
-  $("play").textContent = "■ 停止";
 }
 
 function stop(): void {
   if (player.playing) playhead = player.position();
   player.stop();
-  $("play").textContent = "▶ 播放";
   editor.invalidate();
 }
 
 player.onEnded = () => {
   playhead = 0;
-  $("play").textContent = "▶ 播放";
   editor.invalidate();
 };
 
@@ -222,15 +219,6 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("#lanes button[data
   b.onclick = () => setTool(b.dataset.tool as EditTool);
 }
 
-$("play").onclick = toggle;
-$("rewind").onclick = () => {
-  playhead = 0;
-  if (player.playing) play();
-  editor.scroll = 0;
-  editor.invalidate();
-};
-$("undo").onclick = () => step(undo, redo);
-$("redo").onclick = () => step(redo, undo);
 $("new").onclick = () => {
   if (confirm("清空当前工程？（可以撤销）")) load(emptyProject());
 };
