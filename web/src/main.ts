@@ -154,7 +154,6 @@ const numbers = [
   ["bpm", () => project.bpm, (v: number) => (project.bpm = Math.max(30, Math.min(300, v)))],
   ["female", () => project.body.female, (v: number) => (project.body.female = Math.max(0, Math.min(1, v)))],
   ["child", () => project.body.child, (v: number) => (project.body.child = Math.max(0, Math.min(1, v)))],
-  ["vrate", () => project.voice.vibratoRate, (v: number) => (project.voice.vibratoRate = Math.max(2, Math.min(9, v)))],
   ["pressure", () => project.voice.pressure, (v: number) => (project.voice.pressure = Math.max(3, Math.min(16, v)))],
   ["tension", () => project.voice.tension, (v: number) => (project.voice.tension = Math.max(0, Math.min(1, v)))],
   ["breath", () => project.voice.breathiness, (v: number) => (project.voice.breathiness = Math.max(0, Math.min(1, v)))],
