@@ -91,6 +91,11 @@ function load(p: SavedProject, record = true): void {
     next.curves = {};
     console.warn("old project: curves were offsets; cleared them (curves now hold absolute values)");
   }
+  const { loudness, ...curves } = next.curves;
+  if (loudness?.length && !curves.pressure?.length) {
+    curves.pressure = loudness.map(([beat, percent]) => [beat, next.voice.pressure * percent / 100]);
+  }
+  next.curves = curves;
   if (record && saved) undo.push(saved);
   project = next;
   saved = JSON.stringify(project);

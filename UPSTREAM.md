@@ -93,7 +93,7 @@ submodule 本身仍然只在你自己执行这条命令时才动。
    守护测试：`an_articulator_lane_sets_an_absolute_target`（只测下巴；舌尖的 gating 没有单独测试）。
 3. **控制步是 64 个输出样本**：音源曲线按 64 样本一块设置，正好落在控制步上。
    上游如果改了这个数，曲线依然有效，只是时间粒度不同。
-   守护测试：`the_pitch_lane_sets_an_absolute_pitch`、`the_loudness_lane_changes_the_level`。
+   守护测试：`the_pitch_lane_sets_an_absolute_pitch`、`the_pressure_lane_changes_the_level`。
 4. **确定性**：同样的请求渲染出同样的样本，按句缓存依赖这一点。
    守护测试：`equal_requests_render_equal_samples`，以及 web 端的 `a phrase renders, the same every time`。
 

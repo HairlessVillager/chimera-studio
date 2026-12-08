@@ -88,14 +88,21 @@ fn the_render_keeps_the_plans_own_values_for_the_default_line() {
 }
 
 #[test]
-fn the_loudness_lane_changes_the_level() {
+fn the_pressure_lane_changes_the_level() {
     // upward the voice's output limiter (0.75) holds the level and a harder breath mostly changes
     // the tone, so the level is checked downward
     let (_, base) = one_phrase(serde_json::json!({}));
-    let (_, soft) = one_phrase(serde_json::json!({"loudness": [[0, 50], [4, 50]]}));
+    let (_, soft) = one_phrase(serde_json::json!({"pressure": [[0, 4.5], [4, 4.5]]}));
     let h = held(&base);
     let gain = mean(&soft.level[h.clone()]) / mean(&base.level[h]);
     assert!(gain < 0.7, "gain {gain}");
+}
+
+#[test]
+fn the_legacy_loudness_lane_matches_its_absolute_pressure() {
+    let (_, legacy) = one_phrase(serde_json::json!({"loudness": [[0, 50], [4, 50]]}));
+    let (_, absolute) = one_phrase(serde_json::json!({"pressure": [[0, 4.5], [4, 4.5]]}));
+    assert!((mean(&legacy.level[held(&legacy)]) - mean(&absolute.level[held(&absolute)])).abs() < 1e-6);
 }
 
 #[test]

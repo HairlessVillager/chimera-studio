@@ -128,8 +128,7 @@ export const LANES: Lane[] = [
   {
     id: "pitch", label: "音高偏移", hint: "0 是当前音符的音高，正值升高，负值降低", unit: "音分", lo: -200, hi: 200, digits: 0, group: "常用",
   },
-  // percent of the voice's lung pressure
-  { id: "loudness", label: "力度", hint: "绝对力度：100 = 顶部的气压，50 = 一半", unit: "%", lo: 20, hi: 180, digits: 0, group: "常用", default: () => 100 },
+  { id: "pressure", label: "气压", hint: "绝对肺压（cmH₂O）", unit: "cmH₂O", lo: 0, hi: 30, digits: 1, group: "常用", default: (v) => v.pressure },
   { id: "tension", label: "张力", hint: "绝对张力（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", default: (v) => v.tension },
   { id: "breathiness", label: "气声", hint: "绝对气声（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", default: (v) => v.breathiness },
   { id: "brightness", label: "明亮度", hint: "绝对明亮度（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", default: (v) => v.brightness },

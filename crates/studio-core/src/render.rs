@@ -6,7 +6,7 @@
 //! - **pitch**: F0 override gestures (one every few ms, strength far above the plan's) set the
 //!   absolute pitch; the plan's own bends/vibrato still sing where the curve is absent. The voice's
 //!   vibrato lane modulates on top of it;
-//! - **loudness, tension, breathiness, brightness, vibrato depth and rate**: `set_source`, every
+//! - **pressure, tension, breathiness, brightness, vibrato depth and rate**: `set_source`, every
 //!   control step. The plan's vibrato gestures are removed (they'd override the depth on held
 //!   vowels), so the voice's vibrato is the lanes' alone: none where nothing is drawn. The glottis
 //!   makes it;
@@ -233,14 +233,20 @@ fn without_vibrato(gestures: &[Gesture]) -> Vec<Gesture> {
 fn source_at(v: &VoiceSettings, lanes: &[(&'static str, Curve)], t: f64) -> SourcePatch {
     let at = |id: &str| lanes.iter().find(|(k, _)| *k == id).map(|(_, c)| (c.value(t), c.weight(t, FADE)));
     let blend = |x: f64, w: f64, default: f64| default + w * (x - default);
-    let loud = at(params::LOUDNESS).map_or(100.0, |(x, w)| blend(x, w, 100.0).clamp(0.0, 200.0));
+    let pressure = if let Some((x, w)) = at(params::PRESSURE) {
+        blend(x, w, v.pressure).max(0.0)
+    } else {
+        at(params::LOUDNESS).map_or(v.pressure, |(x, w)| {
+            v.pressure * blend(x, w, 100.0).clamp(0.0, 200.0) / 100.0
+        })
+    };
     let tension = at(params::TENSION).map_or(v.tension, |(x, w)| blend(x, w, v.tension).clamp(0.0, 1.0));
     let breathiness = at(params::BREATHINESS).map_or(v.breathiness, |(x, w)| blend(x, w, v.breathiness).clamp(0.0, 1.0));
     let brightness = at(params::BRIGHTNESS).map_or(v.brightness, |(x, w)| blend(x, w, v.brightness).clamp(0.0, 1.0));
     let depth = at(params::VIBRATO).map_or(0.0, |(x, w)| (w * x).clamp(0.0, MAX_VIBRATO));
     let rate = at(params::VIBRATO_RATE).map_or(v.vibrato_rate, |(x, w)| blend(x, w, v.vibrato_rate).clamp(MIN_RATE, MAX_RATE));
     SourcePatch {
-        pressure: Some(v.pressure * loud / 100.0),
+        pressure: Some(pressure),
         tension: Some(tension),
         breathiness: Some(breathiness),
         brightness: Some(brightness),
