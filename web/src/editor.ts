@@ -683,10 +683,18 @@ export class Editor {
       if (!r) continue;
       const arr = l.id === "pitch" ? r.defaultF0 : r.defaultArtic[k];
       if (!arr) continue;
+      const phrase = a.phrases[i];
+      const from = this.secToBeat(phrase.from), to = this.secToBeat(phrase.to);
+      // Share short rests at their midpoint so adjacent reference curves cannot cross.
+      const previous = a.phrases[i - 1], next = a.phrases[i + 1];
+      const lo = Math.max(from - 0.25, previous ? this.secToBeat((previous.to + phrase.from) / 2) : -Infinity);
+      const hi = Math.min(to + 0.25, next ? this.secToBeat((phrase.to + next.from) / 2) : Infinity);
       let pen = false, prev = NaN;
       let prevNote: Note | undefined;
       for (let j = 0; j < arr.length; j++) {
-        const beat = this.secToBeat(a.phrases[i].start + j / r.rate);
+        const beat = this.secToBeat(phrase.start + j / r.rate);
+        if (beat < lo) continue;
+        if (beat > hi) break;
         const xx = this.x(beat);
         if (xx < KEYS - 2 || xx > w + 2) {
           pen = false;
