@@ -177,20 +177,13 @@ function syncControls(): void {
     b.classList.toggle("on", b.dataset.tool === editor.tool);
   }
   const l = lane(editor.lane);
-  // the roll draws pitch, and only in the pitch lane is what it draws the shown lane's curve
-  const rolling = editor.tool === "pitch" && l.id === "pitch";
-  const rest =
-    l.id === "pitch"
-      ? "引擎规划（含声调）"
-      : l.id === "vibrato"
-        ? "0（不颤）"
-        : l.id === "loudness" || l.id === "tension" || l.id === "breathiness" || l.id === "brightness" || l.id === "vibratoRate"
-          ? "顶部的声音设置"
-          : "引擎规划";
-  const base = l.id === "vibrato" ? "0（不颤）" : l.default ? "顶部的声音设置" : l.id === "pitch" ? "引擎规划的音高" : "引擎规划的器官目标";
-  $("lane-hint").textContent = rolling
-    ? `${l.label}：${l.hint}。在卷帘或下面的轨道上画：线的高度就是音高，画的是什么就唱什么；右键（或 Alt）删点。蓝线是${base}，红线是你画的值，橙线是实际唱出的音高。`
-    : `${l.label}：${l.hint}。左键画绝对值，右键（或 Alt）删点；蓝线是${base}，红线是你画的值；没画到的地方按${rest}。`;
+  if (l.id === "pitch") {
+    const rollHint = editor.tool === "pitch" ? "钢琴卷帘可按音高行直接绘制。" : "";
+    $("lane-hint").textContent = `${l.hint}。蓝线是默认音高偏移，红线是你画的偏移。左键在音符范围内绘制，右键或 Alt 删点。${rollHint}`;
+    return;
+  }
+  const base = l.id === "vibrato" ? "0（不颤）" : l.default ? "顶部的声音设置" : "引擎规划的器官目标";
+  $("lane-hint").textContent = `${l.label}：${l.hint}。左键画绝对值，右键（或 Alt）删点。蓝线是默认值（${base}），红线是你画的值。`;
 }
 
 // lane buttons

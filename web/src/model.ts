@@ -108,7 +108,7 @@ export interface Lane {
   label: string;
   hint: string;
   unit: string;
-  /** the value range the panel draws (the pitch lane follows the roll's visible rows) */
+  /** the panel's display range (cents from the note for pitch) */
   lo: number;
   hi: number;
   /** decimals shown */
@@ -129,7 +129,7 @@ function artic(id: (typeof ARTIC_KEYS)[number], label: string, hint: string, uni
 
 export const LANES: Lane[] = [
   {
-    id: "pitch", label: "音高", hint: "绝对值：画在哪就唱哪个音高，不跟音符走", unit: "MIDI", lo: 48, hi: 84, digits: 2, group: "常用",
+    id: "pitch", label: "音高偏移", hint: "0 是当前音符的音高，正值升高，负值降低", unit: "音分", lo: -200, hi: 200, digits: 0, group: "常用",
   },
   // percent of the voice's lung pressure
   { id: "loudness", label: "力度", hint: "绝对力度：100 = 顶部的气压，50 = 一半", unit: "%", lo: 20, hi: 180, digits: 0, group: "常用", default: () => 100 },

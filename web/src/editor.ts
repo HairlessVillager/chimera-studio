@@ -2,12 +2,10 @@
  * The piano roll (notes, lyrics, the pitch the voice sang) and the parameter lane (one curve at a
  * time), on two canvases that share one horizontal view.
  *
- * The lane's curves are absolute: a point is the value that height means, and the lane draws the
- * points it has. The blue line underneath is only the reference with no curve drawn; it never
- * changes what is stored.
+ * Curves store absolute values. The pitch lane displays them in cents from the current note.
  */
 import { ARTIC_KEYS, lane, midiName, hzToMidi, type Analysis, type Lane, type Note, type Project, type Rendered } from "./model.ts";
-import { insert, removeBetween, removeNear } from "./curve.ts";
+import { insert, removeBetween, removeNear, valueAt as curveValueAt, type CurvePoint } from "./curve.ts";
 
 export interface EditorHost {
   project(): Project;
@@ -396,20 +394,20 @@ export class Editor {
     this.invalidate();
   }
 
-  /**
-   * The lane's value range. The pitch lane shows the roll's visible rows, so a line drawn on
-   * either canvas means the same pitch; other lanes use their fixed range.
-   */
-  private laneRange(l: Lane): [number, number] {
-    if (l.id !== "pitch") return [l.lo, l.hi];
-    const rows = Math.max(4, Math.floor((this.roll.clientHeight - RULER) / this.rowH));
-    return [this.topMidi - rows + 1, this.topMidi];
+  private pitchNoteAt(beat: number): Note | undefined {
+    let current: Note | undefined;
+    for (const note of this.p.notes) {
+      if (note.start <= beat && beat < note.start + note.len && (!current || note.start < current.start)) {
+        current = note;
+      }
+    }
+    return current;
   }
 
   /** A lane's value range and where its values sit (10 px margins). */
   private laneScale(l: Lane): { lo: number; hi: number; y: (v: number) => number } {
     const h = this.lanes.clientHeight;
-    const [lo, hi] = this.laneRange(l);
+    const { lo, hi } = l;
     return { lo, hi, y: (v) => 10 + ((hi - Math.max(lo, Math.min(hi, v))) / (hi - lo)) * (h - 20) };
   }
 
@@ -420,9 +418,12 @@ export class Editor {
     return Math.max(lo, Math.min(hi, v));
   }
 
-  /** The lane's value at a pointer: the panel's scale, or on the roll the pitch at that row. */
-  private valueAt(space: "lane" | "roll", y: number): number {
-    return space === "lane" ? this.laneValue(y) : this.midiAtF(y);
+  private valueAt(id: string, space: "lane" | "roll", beat: number, y: number): number {
+    if (space === "roll") return this.midiAtF(y);
+    const value = this.laneValue(y);
+    if (id !== "pitch") return value;
+    const note = this.pitchNoteAt(beat);
+    return note ? note.midi + value / 100 : NaN;
   }
 
   private laneDown(e: PointerEvent): void {
@@ -441,9 +442,8 @@ export class Editor {
       const pts = this.p.curves[id];
       if (pts) removeNear(pts, b, 4 / this.pxPerBeat);
     } else {
-      const v = this.valueAt(space, y);
-      if (!Number.isFinite(v)) return;
-      insert((this.p.curves[id] ??= []), b, v);
+      const v = this.valueAt(id, space, b, y);
+      if (Number.isFinite(v)) insert((this.p.curves[id] ??= []), b, v);
     }
     this.drag = { kind: "draw", lane: id, space, erase, lastBeat: b, lastY: y };
     this.invalidate();
@@ -457,7 +457,7 @@ export class Editor {
       const pts = this.p.curves[d.lane];
       if (pts) removeBetween(pts, Math.min(b, d.lastBeat), Math.max(b, d.lastBeat));
     } else {
-      const v = this.valueAt(d.space, y);
+      const v = this.valueAt(d.lane, d.space, b, y);
       if (Number.isFinite(v)) insert((this.p.curves[d.lane] ??= []), b, v);
     }
     d.lastBeat = b;
@@ -719,20 +719,68 @@ export class Editor {
       const arr = l.id === "pitch" ? r.defaultF0 : r.defaultArtic[k];
       if (!arr) continue;
       let pen = false, prev = NaN;
+      let prevNote: Note | undefined;
       for (let j = 0; j < arr.length; j++) {
-        const xx = this.x(this.secToBeat(a.phrases[i].start + j / r.rate));
-        if (xx < KEYS - 2 || xx > w + 2 || (l.id === "pitch" && !(arr[j] > 20))) {
+        const beat = this.secToBeat(a.phrases[i].start + j / r.rate);
+        const xx = this.x(beat);
+        if (xx < KEYS - 2 || xx > w + 2) {
           pen = false;
-          prev = NaN;
           continue;
         }
-        const v = l.id === "pitch" ? hzToMidi(arr[j]) : arr[j];
+        let v = arr[j];
+        if (l.id === "pitch") {
+          const note = this.pitchNoteAt(beat);
+          if (!note || !(v > 20)) {
+            pen = false;
+            continue;
+          }
+          if (note !== prevNote) pen = false;
+          prevNote = note;
+          v = 100 * (hzToMidi(v) - note.midi);
+        }
         const yy = s.y(v);
-        if (pen && (l.id !== "pitch" || Math.abs(v - prev) <= 1.0)) g.lineTo(xx, yy);
+        if (pen && (l.id !== "pitch" || Math.abs(v - prev) <= 100)) g.lineTo(xx, yy);
         else g.moveTo(xx, yy);
         pen = true;
         prev = v;
       }
+    }
+    g.stroke();
+  }
+
+  private drawLanePitch(g: CanvasRenderingContext2D, pts: CurvePoint[], y: (v: number) => number, width: number): void {
+    if (pts.length === 1) {
+      const [beat, midi] = pts[0];
+      const note = this.pitchNoteAt(beat);
+      if (note) {
+        g.beginPath();
+        g.arc(this.x(beat), y(100 * (midi - note.midi)), 3, 0, Math.PI * 2);
+        g.fill();
+      }
+      return;
+    }
+
+    const notes = this.p.notes.filter((note) => note.len > 0).sort((a, b) => a.start - b.start);
+    const end = Math.min(this.beatAt(width), pts[pts.length - 1][0]);
+    let from = Math.max(this.scroll, pts[0][0]);
+    let i = 0;
+    g.beginPath();
+    for (const note of notes) {
+      const start = Math.max(note.start, from);
+      const stop = Math.min(note.start + note.len, end);
+      if (start >= stop) continue;
+      const offsetY = (midi: number) => y(100 * (midi - note.midi));
+      const first = curveValueAt(pts, start);
+      const last = curveValueAt(pts, stop);
+      if (first === null || last === null) continue;
+      g.moveTo(this.x(start), offsetY(first));
+      while (i < pts.length && pts[i][0] <= start) i++;
+      while (i < pts.length && pts[i][0] < stop) {
+        const [beat, midi] = pts[i++];
+        g.lineTo(this.x(beat), offsetY(midi));
+      }
+      g.lineTo(this.x(stop), offsetY(last));
+      from = stop;
     }
     g.stroke();
   }
@@ -752,7 +800,7 @@ export class Editor {
       g.fillRect(KEYS, Math.round(s.y(0)), w - KEYS, 1);
     }
     this.drawLaneDefault(g, l, s, w);
-    // the curve, exactly as stored
+    // The pitch lane projects the stored MIDI curve onto each note's offset scale.
     const pts = p.curves[l.id];
     if (pts?.length) {
       g.strokeStyle = C.edit;
@@ -760,7 +808,9 @@ export class Editor {
       g.lineWidth = 2;
       g.lineCap = "round";
       g.globalAlpha = 0.9;
-      if (pts.length === 1) {
+      if (l.id === "pitch") {
+        this.drawLanePitch(g, pts, s.y, w);
+      } else if (pts.length === 1) {
         g.beginPath();
         g.arc(this.x(pts[0][0]), s.y(pts[0][1]), 3, 0, Math.PI * 2);
         g.fill();
@@ -783,9 +833,10 @@ export class Editor {
     g.fillStyle = C.dim;
     g.font = `10px ${FONT}`;
     g.textBaseline = "middle";
-    const fmt = l.id === "pitch" ? (v: number) => midiName(Math.round(v)) : (v: number) => v.toFixed(l.digits);
+    const fmt = (v: number) => v.toFixed(l.digits);
     g.fillText(fmt(s.hi), 4, s.y(s.hi));
-    g.fillText(fmt((s.lo + s.hi) / 2), 4, s.y((s.lo + s.hi) / 2));
+    const mid = (s.lo + s.hi) / 2;
+    if (!zero || mid !== 0) g.fillText(fmt(mid), 4, s.y(mid));
     if (zero) g.fillText("0", 4, s.y(0));
     g.fillText(fmt(s.lo), 4, s.y(s.lo));
     g.fillStyle = C.text;
