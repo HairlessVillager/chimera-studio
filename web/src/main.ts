@@ -2,7 +2,7 @@ import "./style.css";
 import { Editor, type EditTool } from "./editor.ts";
 import { Renderer } from "./renderer.ts";
 import { FS, Player, wav } from "./audio.ts";
-import { DEFAULT_VOICE, LANES, emptyProject, lane, splitLyrics, type Project, type VoiceSettings } from "./model.ts";
+import { DEFAULT_VOICE, LANES, emptyProject, lane, splitLyrics, type Note, type Project, type VoiceSettings } from "./model.ts";
 import { prune } from "./curve.ts";
 
 const BASE = import.meta.env.BASE_URL;
@@ -72,10 +72,18 @@ function changed(): void {
   editor.invalidate();
 }
 
-function load(p: Project, record = true): void {
+type SavedProject = Omit<Project, "notes"> & { tones?: boolean; notes?: (Note & { noTone?: boolean })[] };
+
+function load(p: SavedProject, record = true): void {
   // `vibrato` (a built-in depth) is gone: the vibrato lane draws it now
   const { vibrato: _, ...voice } = (p.voice ?? {}) as Partial<VoiceSettings> & { vibrato?: number };
-  const next: Project = { ...emptyProject(), ...p, voice: { ...DEFAULT_VOICE, ...voice } };
+  const { tones: _tones, notes = [], ...settings } = p;
+  const next: Project = {
+    ...emptyProject(),
+    ...settings,
+    voice: { ...DEFAULT_VOICE, ...voice },
+    notes: notes.map(({ noTone: _noTone, ...note }) => note),
+  };
   // curves used to be offsets from a rendered default; absolute values can't be recovered from
   // them, so an old project starts with no curves rather than with wrong ones
   if ((p as Partial<Project>).version !== 2) {
@@ -158,10 +166,6 @@ const numbers = [
 ] as const;
 for (const [id, get, set] of numbers) num(id, get, set);
 
-$<HTMLInputElement>("tones").addEventListener("change", (e) => {
-  project.tones = (e.target as HTMLInputElement).checked;
-  commit();
-});
 $<HTMLSelectElement>("snap").addEventListener("change", (e) => {
   editor.snap = parseFloat((e.target as HTMLSelectElement).value);
   editor.invalidate();
@@ -169,7 +173,6 @@ $<HTMLSelectElement>("snap").addEventListener("change", (e) => {
 
 function syncControls(): void {
   for (const [id] of numbers) ($(id) as HTMLElement & { sync?: () => void }).sync?.();
-  $<HTMLInputElement>("tones").checked = project.tones;
   for (const b of document.querySelectorAll<HTMLButtonElement>("#lanes button[data-lane]")) {
     b.classList.toggle("on", b.dataset.lane === editor.lane);
   }
@@ -288,21 +291,11 @@ function showSelection(): void {
   if (sel.length === 1) {
     const n = project.notes[sel[0]];
     const info = a?.notes[sel[0]];
-    const tone = $<HTMLInputElement>("note-tone");
-    tone.disabled = false;
-    tone.checked = !n?.noTone;
     $("sel").textContent = n ? `「${n.lyric}」 ${info?.pinyin ?? ""} [${info?.ipa ?? ""}]  ${n.len} 拍` : "";
   } else {
-    $<HTMLInputElement>("note-tone").disabled = sel.length === 0;
     $("sel").textContent = sel.length ? `选中 ${sel.length} 个音符` : "";
   }
 }
-
-$<HTMLInputElement>("note-tone").addEventListener("change", (e) => {
-  const on = (e.target as HTMLInputElement).checked;
-  for (const i of editor.selected) if (project.notes[i]) project.notes[i].noTone = !on;
-  commit();
-});
 
 renderer.onChange = () => {
   const { done, total } = renderer.progress();

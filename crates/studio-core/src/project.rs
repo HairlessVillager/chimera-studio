@@ -32,10 +32,6 @@ impl Default for VoiceSettings {
     }
 }
 
-fn yes() -> bool {
-    true
-}
-
 fn default_bpm() -> f64 {
     100.0
 }
@@ -51,9 +47,6 @@ pub struct Note {
     /// a character, toned pinyin ("hang2"), or "-" to continue the previous vowel
     #[serde(default)]
     pub lyric: String,
-    /// sing the note's pitch flat, without the syllable's tone
-    #[serde(default)]
-    pub no_tone: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -65,9 +58,6 @@ pub struct Project {
     pub body: BodyMix,
     #[serde(default)]
     pub voice: VoiceSettings,
-    /// sing Mandarin tones as bends inside notes (upstream's default)
-    #[serde(default = "yes")]
-    pub tones: bool,
     #[serde(default)]
     pub notes: Vec<Note>,
     /// lane id → points (beat, absolute value); see `params`
@@ -160,10 +150,7 @@ pub fn analyze(p: &Project, lex: &MandarinLexicon) -> Analysis {
         let readings = read_phrase(&lyrics, lex);
         let mut notes = Vec::with_capacity(idx.len());
         for (k, (r, &(i, len))) in readings.into_iter().zip(&sung[a..=b]).enumerate() {
-            let mut syl = r.syl;
-            if !p.tones || p.notes[i].no_tone {
-                syl.pitch.clear();
-            }
+            let syl = r.syl;
             infos[i] = NoteInfo { pinyin: r.pinyin, ipa: ipa(&syl), phrase: phrases.len() as i64, unread: r.fallback };
             if r.fallback {
                 warnings.push(format!("note {} ('{}') can't be read; it sings 'a'", i + 1, lyrics[k]));

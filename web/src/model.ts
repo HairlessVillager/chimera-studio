@@ -8,8 +8,6 @@ export interface Note {
   midi: number;
   /** a character, toned pinyin ("hang2"), or "-" to continue the previous vowel */
   lyric: string;
-  /** sing the note flat, without its Mandarin tone */
-  noTone?: boolean;
 }
 
 export interface VoiceSettings {
@@ -28,7 +26,6 @@ export interface Project {
   bpm: number;
   body: { female: number; child: number };
   voice: VoiceSettings;
-  tones: boolean;
   notes: Note[];
   /** lane id → points [beat, absolute value], sorted by beat */
   curves: Record<string, [number, number][]>;
@@ -37,7 +34,7 @@ export interface Project {
 export const DEFAULT_VOICE: VoiceSettings = { pressure: 9, tension: 0.55, breathiness: 0.15, brightness: 0.25, roughness: 0.1, vibratoRate: 6 };
 
 export function emptyProject(): Project {
-  return { version: 2, bpm: 100, body: { female: 1, child: 0 }, voice: { ...DEFAULT_VOICE }, tones: true, notes: [], curves: {} };
+  return { version: 2, bpm: 100, body: { female: 1, child: 0 }, voice: { ...DEFAULT_VOICE }, notes: [], curves: {} };
 }
 
 // ---------------------------------------------------------------- engine results
