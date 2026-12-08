@@ -191,7 +191,7 @@ function syncControls(): void {
 
 // lane buttons
 {
-  const box = $("lanes");
+  const box = $("lane-parameters");
   for (const group of ["常用", "发音器官"] as const) {
     const g = document.createElement("span");
     g.className = "group";
@@ -210,8 +210,6 @@ function syncControls(): void {
       box.append(b);
     }
   }
-  // the clear button is in the markup; it goes after the lanes so its `right` class ends the bar
-  box.append($("clear-lane"));
 }
 
 // the cursor: lyrics (the roll edits notes and their text) or pitch (the roll draws the curve)
@@ -224,7 +222,6 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("#lanes button[data
   b.onclick = () => setTool(b.dataset.tool as EditTool);
 }
 
-$("clear-lane").onclick = () => editor.clearLane();
 $("play").onclick = toggle;
 $("rewind").onclick = () => {
   playhead = 0;

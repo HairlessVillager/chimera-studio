@@ -464,12 +464,6 @@ export class Editor {
     d.lastY = y;
   }
 
-  clearLane(): void {
-    delete this.p.curves[this.lane];
-    this.host.commit();
-    this.invalidate();
-  }
-
   // ------------------------------------------------------------ drawing
 
   /** Draw if anything changed (or always while `live`). */

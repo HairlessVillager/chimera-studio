@@ -31,11 +31,12 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .roll-wrap { position: relative; flex: 1; min-height: 200px; }
 #roll { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #lane { height: 170px; width: 100%; display: block; border-top: 1px solid var(--line); touch-action: none; }
-.lanes-bar { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; padding: 5px 8px; background: var(--panel); border-top: 1px solid var(--line); }
+.lanes-bar, .lane-tools, .lane-parameters { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.lanes-bar { column-gap: 12px; padding: 5px 8px; background: var(--panel); border-top: 1px solid var(--line); }
+.lane-parameters { margin-left: auto; justify-content: flex-end; }
 .lanes-bar button { padding: 2px 8px; font-size: 12px; position: relative; }
 .lanes-bar button.on { background: #1d4a63; border-color: var(--accent); }
-.lanes-bar .group { margin-left: 8px; }
-.lanes-bar .right { margin-left: auto; }
+.lane-parameters .group { margin-left: 8px; }
 .lyric { position: absolute; height: 20px; font: 13px system-ui, sans-serif; background: #fff; color: #000; border: 2px solid var(--accent); padding: 0 4px; z-index: 2; }
 footer { background: var(--panel); border-top: 1px solid var(--line); padding: 5px 10px; display: flex; gap: 16px; align-items: center; min-height: 28px; flex-wrap: wrap; }
 #sel { color: var(--text); }
