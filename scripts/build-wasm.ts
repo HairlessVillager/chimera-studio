@@ -3,6 +3,7 @@
 // what the page serves from upstream. Output goes to web/public/gen/ (a build product:
 // gitignored, never edited). Uses Bun's child_process + fs, so it runs on Windows too.
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { copyFile, mkdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +11,17 @@ import { fileURLToPath } from "node:url";
 const here = dirname(dirname(fileURLToPath(import.meta.url))); // scripts/..
 const upstream = process.env.CHIMERA_UPSTREAM ?? join(here, "chimera-vocal-synth");
 const gen = join(here, "web/public/gen");
+
+// The engine is a git submodule, so after a plain clone the directory exists but is empty.
+// Say so up front instead of failing three minutes into the cargo build.
+if (!existsSync(join(upstream, "public/data/mandarin.txt.gz"))) {
+  console.error(
+    `The upstream engine is not checked out at ${upstream}.\n` +
+      "It is a git submodule: run `git submodule update --init` " +
+      "(or clone with `git clone --recurse-submodules`).",
+  );
+  process.exit(1);
+}
 
 const build = spawnSync(
   "cargo",

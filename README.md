@@ -12,11 +12,12 @@
 | Rust | 1.85+（edition 2024） | 编译 wasm 引擎 |
 | `wasm32-unknown-unknown` | — | Rust 的浏览器目标 |
 | Bun | 1.4+ | 安装依赖、跑测试、构建网页 |
-| 上游引擎 | — | 放在 `chimera-vocal-synth/`，Cargo 用路径依赖读取 |
+| 上游引擎 | 固定 commit | `chimera-vocal-synth/`（git submodule），Cargo 用路径依赖读取 |
 | Rust 依赖 | — | 已 vendor 到 `vendor/`，`.cargo/config.toml` 让 Cargo 离线读取 |
 
-Windows 工作区已经放好 Bun（`.tools\bun\bun.exe`）、上游引擎和 `vendor\`；重新克隆时按下面补齐。
-这些准备产物都在 `.gitignore` 里（`.tools/`、`vendor/`、`chimera-vocal-synth/`），不随仓库提交。
+Windows 工作区已经放好 Bun（`.tools\bun\bun.exe`）和 `vendor\`；重新克隆时按下面补齐。
+这些准备产物都在 `.gitignore` 里（`.tools/`、`vendor/`），不随仓库提交。
+上游引擎是 git submodule，跟着本仓库的 commit 走，不用单独准备。
 
 ### 一次性配置
 
@@ -26,17 +27,22 @@ Windows 工作区已经放好 Bun（`.tools\bun\bun.exe`）、上游引擎和 `v
    rustup target add wasm32-unknown-unknown
    ```
 
-2. **上游引擎**
+2. **上游引擎（submodule）**
 
-   把 CHIMERA 的检出放到仓库根目录的 `chimera-vocal-synth/`：
+   CHIMERA 引擎在 `chimera-vocal-synth/`，是一个 git submodule，指向上游的某个固定 commit：
 
-   ```
-   chimera-vocal-synth/
-     crates/chimera/Cargo.toml
-     public/data/mandarin.txt.gz
+   ```powershell
+   git submodule update --init
    ```
 
-   它在 `.gitignore` 里，不在本仓库的 git 历史里；`Cargo.toml` 的路径依赖固定读这个目录。
+   全新克隆可以一步到位：
+
+   ```powershell
+   git clone --recurse-submodules https://github.com/HairlessVillager/chimera-studio.git
+   ```
+
+   `Cargo.toml` 的路径依赖读这个目录。为什么用 submodule、怎么升到更新的上游，见
+   [UPSTREAM.md](UPSTREAM.md)。
 
 3. **Rust 依赖（离线）**
 
@@ -175,7 +181,7 @@ pwsh scripts/preview.ps1
 
 | 脚本 | 作用 |
 |---|---|
-| `scripts/setup.ps1` | Windows 一次性配置：检查 Rust/wasm 目标、上游、`vendor/`，安装网页依赖 |
+| `scripts/setup.ps1` | Windows 一次性配置：检查 Rust/wasm 目标、拉取上游 submodule、检查 `vendor/`，安装网页依赖 |
 | `scripts/dev.ps1` | Windows 开发服务器（等价 `cd web && bun run dev`，端口 5318） |
 | `scripts/build.ps1` | Windows 静态构建（等价 `cd web && bun run build`，产物 `web/dist`） |
 | `scripts/preview.ps1` | 预览已构建的 `web/dist`（端口 5319） |
@@ -261,7 +267,7 @@ web/                  静态网页（Vite + TypeScript，不用框架）
   tools/e2e.ts          浏览器冒烟测试
 scripts/              构建和开发脚本（见上）
 vendor/               vendored Rust 依赖（gitignore）
-chimera-vocal-synth/  上游引擎（gitignore）
+chimera-vocal-synth/  上游引擎（git submodule，固定 commit，只读）
 ```
 
 按句缓存之所以可靠：引擎是确定性的，每句从静音开始，所以一句的声音只取决于它的渲染请求。

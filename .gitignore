@@ -1,6 +1,4 @@
 target/
-# Upstream engine checked out inside the workspace (see README/UPSTREAM).
-chimera-vocal-synth/
 # Local toolchain / package-manager scratch space.
 .npm-cache/
 .tools/

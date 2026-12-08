@@ -1,12 +1,51 @@
 # 和上游（chimera-vocal-synth）的关系
 
-上游目录 `chimera-vocal-synth/`（在 `studio/` 里面）**一行不改**。本项目通过路径依赖使用上游的 `chimera` crate，
-只调用它的公开接口，并从上游目录复制普通话词典到构建产物里。
+上游 `chimera-vocal-synth/` 是 **git submodule**，固定在某个 commit 上，**一行不改**。本项目通过路径依赖
+使用上游的 `chimera` crate，只调用它的公开接口，并从上游目录复制普通话词典到构建产物里。
+
+## 为什么是 submodule
+
+上游是本仓库唯一的外部源码依赖，而且依赖它不只依赖公开接口，还依赖几条**内部行为**（见下）。所以"用哪个
+上游版本"必须是显式、可复现、可 review 的一件事。
+
+| 方案 | 不采用的原因 |
+|---|---|
+| crates.io 版本依赖 | **不可行**：crates.io 上的 `chimera` 是同名的另一个项目（AI coding agent 的 Rust SDK），不是这个引擎。上游没有发布到 crates.io |
+| 把上游源码复制进本仓库 | 约 30 MB 源码，且丢掉和上游的对应关系；升级只能手工合并 |
+| 开发者自己往 `chimera-vocal-synth/` 放一份检出（**改造前就是这样**） | 该目录在 `.gitignore` 里：克隆出来的仓库直接编译不了，而且"用的是哪个上游 commit"没有任何记录 |
+| git submodule（**现在**） | 版本钉在父仓库的 gitlink 里，克隆可复现，升级是一次显式的 commit |
+
+## 钉住的是哪个版本
+
+```sh
+git submodule status                     # 第一列是 commit
+git -C chimera-vocal-synth describe --tags
+```
+
+父仓库里的 `chimera-vocal-synth` 不是普通文件，而是一个 **gitlink**（只记录 commit SHA），
+所以"用的是哪个上游版本"写在 git 历史里，不靠文档同步。当前固定的是上游 `main` 上的
+`30f0e93`（`plugin-v0.2.1-83-g30f0e93`，crate 版本 0.2.1）。
+
+`.gitmodules` 里设置了 `branch = main`，含义是 `git submodule update --remote` 跟上游 `main` 走；
+submodule 本身仍然只在你自己执行这条命令时才动。
+
+`chimera-vocal-synth/crates/chimera` 有它**自己的 workspace**，本仓库 `Cargo.toml` 用
+`exclude = ["chimera-vocal-synth"]` 把它挡在外面。**别删这行**：Cargo 会把 workspace 目录里所有路径
+依赖自动算成 workspace 成员，一旦成为成员，上游 manifest 里的 `version.workspace = true`、
+`edition.workspace = true`、`license.workspace = true` 就会解析成本仓库 `[workspace.package]` 的值
+（0.1.0），上游自己的版本号被静默改写，`cargo test` 也会顺带跑上游整套测试。
 
 ## 同步上游的步骤
 
-1. 更新上游目录（`git pull`，或者更新 submodule/subtree）。
-2. 在 `studio/` 里依次运行：
+1. 升级 submodule 并看上游改了什么：
+
+   ```sh
+   git submodule status chimera-vocal-synth        # 记下旧 commit
+   git submodule update --remote chimera-vocal-synth
+   git -C chimera-vocal-synth log --oneline <旧commit>..HEAD
+   ```
+
+2. 在仓库根目录依次运行：
 
    ```sh
    cargo test --release                  # 核心行为测试，包括下面列出的那些依赖
@@ -15,7 +54,21 @@
    bun run preview &  bun tools/e2e.ts   # 浏览器冒烟测试
    ```
 
-3. 全部通过就完成了。编译失败说明上游改了公开接口；测试失败说明上游改了下面列出的某个内部行为。
+3. 全部通过后，把新 gitlink 和跟着变的锁文件一起提交：
+
+   ```sh
+   git add chimera-vocal-synth Cargo.lock
+   git commit -m "Bump upstream CHIMERA to <新commit>"
+   ```
+
+第 2 步编译失败说明上游改了公开接口；测试失败说明上游改了下面列出的某个内部行为。
+
+想临时试验上游某个分支（比如帮上游验证一个改动）可以 `cd chimera-vocal-synth && git checkout <branch>`，
+但不要把这个 checkout 提交进主仓库：`git status` 会显示 `modified: chimera-vocal-synth (modified content)`。
+
+想用别处的一份检出（比如上游的其它 clone），设置 `CHIMERA_UPSTREAM` 环境变量：
+`scripts/build-wasm.ts` 和 `scripts/build-wasm.sh` 都认它。注意那样做就不再钉在提交的版本上，
+`Cargo.toml` 的路径依赖也仍然指向 `chimera-vocal-synth/crates/chimera`，只适合临时调试。
 
 ## 用到的上游公开接口
 

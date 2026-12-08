@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/studio-core", "crates/studio-wasm"]
+# The upstream engine is a pinned git submodule and its own workspace: keep it out of this one.
+# Otherwise Cargo would adopt chimera-vocal-synth/crates/chimera as a member, and its
+# `version.workspace = true` / `edition.workspace = true` / `license.workspace = true` would
+# resolve against *these* values (0.1.0) instead of upstream's own (see UPSTREAM.md).
+exclude = ["chimera-vocal-synth"]
 
 [workspace.package]
 version = "0.1.0"

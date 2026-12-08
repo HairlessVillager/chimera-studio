@@ -21,16 +21,28 @@ if (Get-Command rustup -ErrorAction SilentlyContinue) {
 }
 
 Write-Host "== upstream engine =="
-if (-not (Test-Path (Join-Path $Root "chimera-vocal-synth\crates\chimera\Cargo.toml"))) {
-    throw "Upstream engine not found at chimera-vocal-synth\. Cargo.toml depends on chimera-vocal-synth\crates\chimera; place the upstream checkout there (see README > 环境准备)."
+$upstreamManifest = Join-Path $Root "chimera-vocal-synth\crates\chimera\Cargo.toml"
+if (-not (Test-Path $upstreamManifest)) {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        throw "The upstream engine is a git submodule and is not checked out, and git is not on PATH to fetch it (see README > 环境准备)."
+    }
+    Write-Host "fetching the upstream submodule..."
+    Push-Location $Root
+    try { & git submodule update --init chimera-vocal-synth } finally { Pop-Location }
+    if (-not (Test-Path $upstreamManifest)) {
+        throw "git submodule update --init did not produce chimera-vocal-synth\crates\chimera\Cargo.toml (see README > 环境准备)."
+    }
 }
 Write-Host "chimera-vocal-synth: ok"
 
 Write-Host "== vendored crates =="
+# Optional: without vendor\ (and the .cargo\config.toml that points at it) Cargo just fetches
+# from crates.io, so a fresh clone can build online. Offline machines need it, so warn loudly.
 if (-not (Test-Path (Join-Path $Root "vendor"))) {
-    throw "vendor\ is missing. Regenerate it with 'cargo vendor --locked vendor' and temporarily move .cargo\config.toml aside first (see README > 环境准备)."
+    Write-Warning "vendor\ is missing, so offline builds are unavailable; Cargo will fetch from crates.io. To regenerate it, move .cargo\config.toml aside and run 'cargo vendor --locked vendor' (see README > 环境准备)."
+} else {
+    Write-Host "vendor: ok"
 }
-Write-Host "vendor: ok"
 
 Write-Host "== web dependencies =="
 Push-Location $Web

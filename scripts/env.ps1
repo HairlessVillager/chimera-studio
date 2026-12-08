@@ -35,7 +35,7 @@ function Assert-Toolchain {
         Write-Warning "rustup not found; make sure rustc can target wasm32-unknown-unknown."
     }
     if (-not (Test-Path (Join-Path $Root "chimera-vocal-synth\crates\chimera\Cargo.toml"))) {
-        throw "Upstream engine not found at chimera-vocal-synth\. Cargo.toml depends on chimera-vocal-synth\crates\chimera (see README > 环境准备)."
+        throw "Upstream engine not checked out in chimera-vocal-synth\ (a git submodule). Run: git submodule update --init"
     }
     if (-not (Test-Path (Join-Path $Root "vendor"))) {
         Write-Warning "vendor\ is missing, so the offline crates are unavailable. See README > 环境准备 for how to regenerate it."

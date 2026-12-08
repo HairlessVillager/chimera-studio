@@ -1,0 +1,6 @@
+# The pinned engine this project is built on. It is read-only input, never edited here:
+# the gitlink in the parent commit is the version (see UPSTREAM.md > 同步上游).
+[submodule "chimera-vocal-synth"]
+	path = chimera-vocal-synth
+	url = https://github.com/jamesondh/chimera-vocal-synth.git
+	branch = main
