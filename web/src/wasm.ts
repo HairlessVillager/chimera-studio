@@ -39,7 +39,16 @@ export class Studio {
 
   /** Render one phrase from its request (as JSON text: also the cache key). */
   render(request: string): Rendered {
-    const meta = this.call<Omit<Rendered, "audio" | "f0" | "voicing" | "level" | "artic"> & { f0: number[]; voicing: number[]; level: number[]; artic: number[][] }>("studio_render", enc.encode(request));
+    const meta = this.call<
+      Omit<Rendered, "audio" | "f0" | "voicing" | "level" | "artic" | "defaultF0" | "defaultArtic"> & {
+        f0: number[];
+        voicing: number[];
+        level: number[];
+        artic: number[][];
+        defaultF0: number[];
+        defaultArtic: number[][];
+      }
+    >("studio_render", enc.encode(request));
     const x = this.x;
     const audio = new Float32Array(x.memory.buffer, x.studio_audio_ptr(), x.studio_audio_len()).slice();
     return {
@@ -48,6 +57,8 @@ export class Studio {
       voicing: Float32Array.from(meta.voicing),
       level: Float32Array.from(meta.level),
       artic: meta.artic.map((a) => Float32Array.from(a)),
+      defaultF0: Float32Array.from(meta.defaultF0),
+      defaultArtic: meta.defaultArtic.map((a) => Float32Array.from(a)),
       audio,
     };
   }

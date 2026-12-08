@@ -1,15 +1,20 @@
 /**
  * The piano roll (notes, lyrics, the pitch the voice sang) and the parameter lane (one curve at a
- * time, over what the voice did), on two canvases that share one horizontal view.
+ * time), on two canvases that share one horizontal view.
+ *
+ * The lane's curves are absolute: a point is the value that height means, and the lane draws the
+ * points it has. The blue line underneath is only the reference with no curve drawn; it never
+ * changes what is stored.
  */
-import { FADE_S, curveAt, hzToMidi, lane, midiName, type Analysis, type Lane, type Note, type Project, type Rendered } from "./model.ts";
+import { ARTIC_KEYS, lane, midiName, hzToMidi, type Analysis, type Lane, type Note, type Project, type Rendered } from "./model.ts";
+import { insert, removeBetween, removeNear } from "./curve.ts";
 
 export interface EditorHost {
   project(): Project;
   analysis(): Analysis | null;
   phrase(i: number): Rendered | undefined;
-  /** phrase i sung without its pitch offset (the previous one while that re-renders) */
-  base(i: number): Rendered | undefined;
+  /** phrase i's render, or its last one while a re-render runs (for the default line) */
+  last(i: number): Rendered | undefined;
   /** song time (s) of the playhead */
   playhead(): number;
   setPlayhead(sec: number): void;
@@ -37,10 +42,10 @@ const C = {
   phrase: "rgba(120,140,255,0.06)",
   pending: "rgba(255,200,80,0.10)",
   f0: "#ffb547",
-  /** a lane's value where it differs from the default */
+  /** the default line (no curve) */
+  ref: "rgba(125,165,235,0.7)",
+  /** the drawn curve */
   edit: "#ff5a5a",
-  /** a lane's default */
-  ref: "rgba(110,150,220,0.55)",
   play: "#ff5d73",
 };
 
@@ -55,15 +60,11 @@ type Drag =
       kind: "draw";
       /** the lane the stroke writes */
       lane: string;
-      /** where its values are read off: the lane panel, or (pitch only) the roll's rows */
+      /** where its values come from: the lane panel, or (pitch only) the roll's rows */
       space: "lane" | "roll";
       erase: boolean;
       lastBeat: number;
-      /** last y of the canvas the stroke is on, so a jump fills the line between, not the values */
       lastY: number;
-      before: [number, number][];
-      lo: number;
-      hi: number;
     }
   | { kind: "seek" };
 
@@ -93,6 +94,7 @@ export class Editor {
     for (const c of [roll, lanes]) {
       c.addEventListener("pointermove", (e) => this.move(e, c));
       c.addEventListener("pointerup", (e) => this.up(e, c));
+      c.addEventListener("pointercancel", (e) => this.cancel(e, c));
       c.addEventListener("wheel", (e) => this.wheel(e), { passive: false });
       c.addEventListener("contextmenu", (e) => e.preventDefault());
     }
@@ -134,19 +136,9 @@ export class Editor {
   private midiAtF(y: number): number {
     return this.topMidi - (y - RULER - this.rowH / 2) / this.rowH;
   }
-  /** Where a midi sits on the roll: the centre of its row. */
+  /** Where a midi sits on the roll: the centre of its row (notes and the pitch trace). */
   private yPitch(midi: number): number {
     return this.y(midi) + this.rowH / 2;
-  }
-  /** The note sung at `beat` (the earliest one covering it, as `defaults` reads it), or -1. */
-  private noteIndexAt(beat: number): number {
-    const notes = this.p.notes;
-    let hit = -1;
-    for (let i = 0; i < notes.length; i++) {
-      const n = notes[i];
-      if (n.len > 0 && beat >= n.start && beat < n.start + n.len && (hit < 0 || n.start < notes[hit].start)) hit = i;
-    }
-    return hit;
   }
   private snapBeat(b: number): number {
     return this.snap > 0 ? Math.round(b / this.snap) * this.snap : b;
@@ -274,10 +266,7 @@ export class Editor {
     if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
     if (!d) return;
     if ((d.kind === "move" || d.kind === "resize") && d.moved) this.host.commit();
-    if (d.kind === "draw") {
-      this.endStroke(d);
-      this.host.commit();
-    }
+    if (d.kind === "draw") this.host.commit();
     if (d.kind === "box") {
       const [bx0, bx1] = [Math.min(d.x0, d.x1), Math.max(d.x0, d.x1)];
       const [by0, by1] = [Math.min(d.y0, d.y1), Math.max(d.y0, d.y1)];
@@ -289,6 +278,15 @@ export class Editor {
         this.host.selectionChanged();
       }
     }
+    this.invalidate();
+  }
+
+  /** A pointer lost mid-stroke: keep what was done, as a release would (no gesture is left hanging). */
+  private cancel(e: PointerEvent, c: HTMLCanvasElement): void {
+    if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
+    const d = this.drag;
+    this.drag = null;
+    if (d?.kind === "draw" || ((d?.kind === "move" || d?.kind === "resize") && d.moved)) this.host.commit();
     this.invalidate();
   }
 
@@ -388,10 +386,30 @@ export class Editor {
     this.invalidate();
   }
 
+  /** Show another lane. The pitch cursor only makes sense on the pitch lane, so leave it. */
+  setLane(id: string): void {
+    this.lane = id;
+    if (this.tool === "pitch" && id !== "pitch") {
+      this.tool = "lyric";
+      this.roll.style.cursor = "default";
+    }
+    this.invalidate();
+  }
+
+  /**
+   * The lane's value range. The pitch lane shows the roll's visible rows, so a line drawn on
+   * either canvas means the same pitch; other lanes use their fixed range.
+   */
+  private laneRange(l: Lane): [number, number] {
+    if (l.id !== "pitch") return [l.lo, l.hi];
+    const rows = Math.max(4, Math.floor((this.roll.clientHeight - RULER) / this.rowH));
+    return [this.topMidi - rows + 1, this.topMidi];
+  }
+
   /** A lane's value range and where its values sit (10 px margins). */
   private laneScale(l: Lane): { lo: number; hi: number; y: (v: number) => number } {
     const h = this.lanes.clientHeight;
-    const { lo, hi } = l;
+    const [lo, hi] = this.laneRange(l);
     return { lo, hi, y: (v) => 10 + ((hi - Math.max(lo, Math.min(hi, v))) / (hi - lo)) * (h - 20) };
   }
 
@@ -402,15 +420,9 @@ export class Editor {
     return Math.max(lo, Math.min(hi, v));
   }
 
-  /**
-   * The lane's value at `y`: the panel's scale, or on the roll the pitch at that row, in cents above
-   * the note sung there. Null where the roll has no note, so the stroke skips that column.
-   */
-  private valueAt(space: "lane" | "roll", beat: number, y: number): number | null {
-    if (space === "lane") return this.laneValue(y);
-    const i = this.noteIndexAt(beat);
-    if (i < 0) return null;
-    return 100 * (this.midiAtF(y) - this.p.notes[i].midi);
+  /** The lane's value at a pointer: the panel's scale, or on the roll the pitch at that row. */
+  private valueAt(space: "lane" | "roll", y: number): number {
+    return space === "lane" ? this.laneValue(y) : this.midiAtF(y);
   }
 
   private laneDown(e: PointerEvent): void {
@@ -421,78 +433,35 @@ export class Editor {
     this.startDraw(e, this.lane, "lane", x, y);
   }
 
-  /** Begin a stroke on lane `id`, its values read off `space`. */
+  /** Begin a stroke on lane `id`: write the value under the pointer, or erase the points under it. */
   private startDraw(e: PointerEvent, id: string, space: "lane" | "roll", x: number, y: number): void {
     const erase = e.button === 2 || e.altKey;
     const b = this.beatAt(x);
-    const pts = (this.p.curves[id] ??= []);
-    const d: Drag = { kind: "draw", lane: id, space, erase, lastBeat: b, lastY: y, before: pts.map((q) => [q[0], q[1]]), lo: b, hi: b };
-    this.drag = d;
-    if (erase) this.p.curves[id] = pts.filter((q) => Math.abs(this.x(q[0]) - x) > 3);
-    else {
-      const v = this.valueAt(space, b, y);
-      const o = v === null ? null : this.offsetFor(id, b, v);
-      if (o !== null) insert(pts, b, o, 2 / this.pxPerBeat);
+    if (erase) {
+      const pts = this.p.curves[id];
+      if (pts) removeNear(pts, b, 4 / this.pxPerBeat);
+    } else {
+      const v = this.valueAt(space, y);
+      if (!Number.isFinite(v)) return;
+      insert((this.p.curves[id] ??= []), b, v);
     }
+    this.drag = { kind: "draw", lane: id, space, erase, lastBeat: b, lastY: y };
     this.invalidate();
   }
 
+  /** Extend a stroke: the straight line from the last pointer position is the curve. */
   private drawTo(x: number, y: number, d: Extract<Drag, { kind: "draw" }>): void {
     const b = this.beatAt(x);
-    if (Math.abs(b - d.lastBeat) * this.pxPerBeat < 2) return;
-    const lo = Math.min(b, d.lastBeat), hi = Math.max(b, d.lastBeat);
-    const pts = this.p.curves[d.lane] ?? [];
+    if (Math.abs(b - d.lastBeat) * this.pxPerBeat < 1.5) return;
     if (d.erase) {
-      this.p.curves[d.lane] = pts.filter((q) => q[0] < lo || q[0] > hi);
+      const pts = this.p.curves[d.lane];
+      if (pts) removeBetween(pts, Math.min(b, d.lastBeat), Math.max(b, d.lastBeat));
     } else {
-      // the stroke replaces what was drawn under it. It draws the value itself: a straight line in
-      // the canvas from the last point to this one, each column's offset from that column's default
-      // (every 2 px, so a fast move that skips columns still follows the line drawn, not the
-      // default's shape)
-      const kept = pts.filter((q) => q[0] <= lo || q[0] >= hi);
-      const steps = lane(d.lane).base.from === "render" ? Math.max(1, Math.floor(Math.abs(b - d.lastBeat) * this.pxPerBeat)) : 1;
-      for (let i = 1; i <= steps; i++) {
-        const u = i / steps;
-        const bb = d.lastBeat + (b - d.lastBeat) * u;
-        const v = this.valueAt(d.space, bb, d.lastY + (y - d.lastY) * u);
-        if (v === null) continue;
-        const o = this.offsetFor(d.lane, bb, v);
-        if (o !== null) insert(kept, bb, o, 0);
-      }
-      this.p.curves[d.lane] = kept;
+      const v = this.valueAt(d.space, y);
+      if (Number.isFinite(v)) insert((this.p.curves[d.lane] ??= []), b, v);
     }
     d.lastBeat = b;
     d.lastY = y;
-    d.lo = Math.min(d.lo, b);
-    d.hi = Math.max(d.hi, b);
-  }
-
-  /**
-   * The offset that puts the lane at `value` at `beat`: the value less the lane's default there.
-   * Null where the lane has no default there (nothing rendered and no fallback).
-   */
-  private offsetFor(id: string, beat: number, value: number): number | null {
-    const l = lane(id);
-    const base = this.defaults(l, [beat])[0] ?? (l.base.from === "render" ? l.base.fallback : undefined);
-    return base === null || base === undefined ? null : value - base;
-  }
-
-  /**
-   * End a stroke: anchor the curve just outside it at the values it had there, so only what the
-   * stroke covered changes (without anchors, the stroke's ends would join the next points drawn
-   * elsewhere with a slope).
-   */
-  private endStroke(d: Extract<Drag, { kind: "draw" }>): void {
-    const pts = this.p.curves[d.lane] ?? [];
-    const eps = 3 / this.pxPerBeat;
-    const fade = this.secToBeat(FADE_S);
-    for (const at of [d.lo - eps, d.hi + eps]) {
-      const v = curveAt(d.before, at, fade);
-      // an anchor is needed only where the old curve has points beyond it to join
-      const beyond = at < d.lo ? d.before.some((q) => q[0] < at) : d.before.some((q) => q[0] > at);
-      if (beyond || d.erase) insert(pts, at, v, 0);
-    }
-    this.p.curves[d.lane] = pts;
   }
 
   clearLane(): void {
@@ -597,8 +566,12 @@ export class Editor {
       });
       g.globalAlpha = 1;
     }
-    // with the pitch tool, the line the roll edits: where the voice is told to sing
-    if (this.tool === "pitch") this.drawPitchTarget(g, w);
+    // with the pitch tool, the line the roll edits: the pitch itself in absolute midi, over the
+    // plan's own pitch (the blue default)
+    if (this.tool === "pitch") {
+      this.drawPitchDefault(g, w);
+      this.drawPitchCurve(g);
+    }
     // lyrics on top of the trace, pinyin above the note
     g.textBaseline = "middle";
     p.notes.forEach((n, i) => {
@@ -663,58 +636,105 @@ export class Editor {
     }
   }
 
-  /**
-   * With the pitch tool, the roll shows where the voice is told to sing: the default (the pitch it
-   * sings with no pitch curve) in the lane's reference blue, and the curve's value in red wherever
-   * the offset changes it — the line under the pointer as it is drawn. A line per note (the curve
-   * is cents above its note). Where the voice is unvoiced (a consonant) the default is unknown:
-   * the note's last one stands in.
-   */
-  private drawPitchTarget(g: CanvasRenderingContext2D, w: number): void {
-    const l = lane("pitch");
-    const xs: number[] = [];
-    for (let x = KEYS; x <= w; x += 1) xs.push(x);
-    const beats = xs.map((x) => this.beatAt(x));
-    const offs = beats.map((b) => curveAt(this.p.curves.pitch, b, this.secToBeat(FADE_S)));
-    const base = this.defaults(l, beats);
-    const fallback = l.base.from === "render" ? (l.base.fallback ?? 0) : 0;
-    // below this the offset changes nothing anyone can hear
-    const eps = (l.hi - l.lo) * 0.005;
-    const def = new Path2D(), edit = new Path2D();
-    let prev = -1, held = fallback, pen = false;
-    for (let i = 0; i < xs.length; i++) {
-      const ni = this.noteIndexAt(beats[i]);
-      if (ni < 0) {
-        prev = -1;
-        pen = false;
-        continue;
-      }
-      const cont = ni === prev;
-      if (!cont) held = fallback;
-      prev = ni;
-      held = base[i] ?? held;
-      const sung = this.p.notes[ni].midi + held / 100;
-      if (cont) def.lineTo(xs[i], this.yPitch(sung));
-      else def.moveTo(xs[i], this.yPitch(sung));
-      if (Math.abs(offs[i]) <= eps) {
-        pen = false;
-        continue;
-      }
-      if (cont && pen) edit.lineTo(xs[i], this.yPitch(sung + offs[i] / 100));
-      else edit.moveTo(xs[i], this.yPitch(sung + offs[i] / 100));
-      pen = true;
-    }
-    g.lineWidth = 1.25;
+  /** The plan's own pitch without the curve: the blue line under the red one, on the roll. */
+  private drawPitchDefault(g: CanvasRenderingContext2D, w: number): void {
+    const a = this.host.analysis();
+    if (!a) return;
     g.strokeStyle = C.ref;
-    g.stroke(def);
-    g.lineWidth = 2;
+    g.lineWidth = 1.5;
+    g.beginPath();
+    for (let i = 0; i < a.phrases.length; i++) {
+      const r = this.host.last(i);
+      if (!r) continue;
+      let pen = false, prev = NaN;
+      for (let j = 0; j < r.defaultF0.length; j++) {
+        const xx = this.x(this.secToBeat(a.phrases[i].start + j / r.rate));
+        if (xx < KEYS - 2 || xx > w + 2 || !(r.defaultF0[j] > 20)) {
+          pen = false;
+          prev = NaN;
+          continue;
+        }
+        const v = hzToMidi(r.defaultF0[j]);
+        const yy = this.yPitch(v);
+        // a note change is a jump in the plan: leave a gap rather than a vertical line
+        if (pen && Math.abs(v - prev) <= 1.0) g.lineTo(xx, yy);
+        else g.moveTo(xx, yy);
+        pen = true;
+        prev = v;
+      }
+    }
+    g.stroke();
+  }
+
+  /** The pitch curve on the roll: absolute midi, one straight line through the points drawn. */
+  private drawPitchCurve(g: CanvasRenderingContext2D): void {
+    const pts = this.p.curves.pitch;
+    if (!pts?.length) return;
     g.strokeStyle = C.edit;
+    g.fillStyle = C.edit;
+    g.lineWidth = 2;
     g.lineCap = "round";
     g.globalAlpha = 0.9;
-    g.stroke(edit);
+    if (pts.length === 1) {
+      g.beginPath();
+      g.arc(this.x(pts[0][0]), this.yPitch(pts[0][1]), 3, 0, Math.PI * 2);
+      g.fill();
+    } else {
+      g.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const [b, v] = pts[i];
+        if (i) g.lineTo(this.x(b), this.yPitch(v));
+        else g.moveTo(this.x(b), this.yPitch(v));
+      }
+      g.stroke();
+    }
     g.globalAlpha = 1;
     g.lineCap = "butt";
     g.lineWidth = 1;
+  }
+
+  /**
+   * The lane's default, drawn under the curve: a constant (the voice setting) or, for pitch and the
+   * articulators, the plan's own value from the render (no curve).
+   */
+  private drawLaneDefault(g: CanvasRenderingContext2D, l: Lane, s: { y: (v: number) => number }, w: number): void {
+    g.strokeStyle = C.ref;
+    g.lineWidth = 1.5;
+    const constant = l.default?.(this.p.voice);
+    if (constant !== undefined) {
+      g.beginPath();
+      g.moveTo(KEYS, s.y(constant));
+      g.lineTo(w, s.y(constant));
+      g.stroke();
+      return;
+    }
+    const k = ARTIC_KEYS.indexOf(l.id as (typeof ARTIC_KEYS)[number]);
+    if (l.id !== "pitch" && k < 0) return;
+    const a = this.host.analysis();
+    if (!a) return;
+    g.beginPath();
+    for (let i = 0; i < a.phrases.length; i++) {
+      const r = this.host.last(i);
+      if (!r) continue;
+      const arr = l.id === "pitch" ? r.defaultF0 : r.defaultArtic[k];
+      if (!arr) continue;
+      let pen = false, prev = NaN;
+      for (let j = 0; j < arr.length; j++) {
+        const xx = this.x(this.secToBeat(a.phrases[i].start + j / r.rate));
+        if (xx < KEYS - 2 || xx > w + 2 || (l.id === "pitch" && !(arr[j] > 20))) {
+          pen = false;
+          prev = NaN;
+          continue;
+        }
+        const v = l.id === "pitch" ? hzToMidi(arr[j]) : arr[j];
+        const yy = s.y(v);
+        if (pen && (l.id !== "pitch" || Math.abs(v - prev) <= 1.0)) g.lineTo(xx, yy);
+        else g.moveTo(xx, yy);
+        pen = true;
+        prev = v;
+      }
+    }
+    g.stroke();
   }
 
   private drawLane(): void {
@@ -725,38 +745,47 @@ export class Editor {
     g.fillStyle = C.bg;
     g.fillRect(0, 0, w, h);
     this.grid(g, w, 0, h);
-    const pts = p.curves[l.id];
-    const fade = this.secToBeat(FADE_S);
-    const xs: number[] = [];
-    for (let xx = KEYS; xx <= w; xx += 1) xs.push(xx);
-    const beats = xs.map((xx) => this.beatAt(xx));
-    const offs = beats.map((b) => curveAt(pts, b, fade));
-    // 0 gets a line and a label where it is well inside the range (pitch), not just off one end
-    const zero = l.lo < 0 && l.hi > 0 && Math.min(s.y(l.lo) - s.y(0), s.y(0) - s.y(l.hi)) >= 14;
+    // 0 gets a line (and a label) where it is well inside the range, not just off one end
+    const zero = s.lo < 0 && s.hi > 0 && Math.min(s.y(s.lo) - s.y(0), s.y(0) - s.y(s.hi)) >= 14;
     if (zero) {
       g.fillStyle = C.bar;
       g.fillRect(KEYS, Math.round(s.y(0)), w - KEYS, 1);
     }
-    // the default, and the value (default + offset) drawn from it
-    const base = this.defaults(l, beats);
-    g.strokeStyle = C.ref;
-    g.lineWidth = 1.25;
-    g.beginPath();
-    base.forEach((v, i) => {
-      if (v === null) return;
-      if (i > 0 && base[i - 1] !== null) g.lineTo(xs[i], s.y(v));
-      else g.moveTo(xs[i], s.y(v));
-    });
-    g.stroke();
-    this.offsetLine(g, l, s.y, xs, offs, base);
+    this.drawLaneDefault(g, l, s, w);
+    // the curve, exactly as stored
+    const pts = p.curves[l.id];
+    if (pts?.length) {
+      g.strokeStyle = C.edit;
+      g.fillStyle = C.edit;
+      g.lineWidth = 2;
+      g.lineCap = "round";
+      g.globalAlpha = 0.9;
+      if (pts.length === 1) {
+        g.beginPath();
+        g.arc(this.x(pts[0][0]), s.y(pts[0][1]), 3, 0, Math.PI * 2);
+        g.fill();
+      } else {
+        g.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          const [b, v] = pts[i];
+          if (i) g.lineTo(this.x(b), s.y(v));
+          else g.moveTo(this.x(b), s.y(v));
+        }
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+      g.lineCap = "butt";
+      g.lineWidth = 1;
+    }
     // scale
     g.fillStyle = "#0e1014";
     g.fillRect(0, 0, KEYS, h);
     g.fillStyle = C.dim;
     g.font = `10px ${FONT}`;
     g.textBaseline = "middle";
-    const fmt = (v: number) => (zero && v > 0 ? "+" : "") + v.toFixed(l.digits);
+    const fmt = l.id === "pitch" ? (v: number) => midiName(Math.round(v)) : (v: number) => v.toFixed(l.digits);
     g.fillText(fmt(s.hi), 4, s.y(s.hi));
+    g.fillText(fmt((s.lo + s.hi) / 2), 4, s.y((s.lo + s.hi) / 2));
     if (zero) g.fillText("0", 4, s.y(0));
     g.fillText(fmt(s.lo), 4, s.y(s.lo));
     g.fillStyle = C.text;
@@ -764,86 +793,4 @@ export class Editor {
     g.fillText(l.unit, 4, (s.y(s.lo) + s.y((s.lo + s.hi) / 2)) / 2);
     this.playheadLine(g, h);
   }
-
-  /**
-   * A lane's default at each beat: the voice settings' value, or what the phrase there sings
-   * rendered without the lane's curve. Null where nothing was rendered.
-   */
-  private defaults(l: Lane, beats: number[]): (number | null)[] {
-    const lb = l.base;
-    if (lb.from === "voice") {
-      const v = lb.value(this.p.voice);
-      return beats.map(() => v);
-    }
-    const a = this.host.analysis();
-    if (!a) return beats.map(() => null);
-    const notes = [...this.p.notes].filter((n) => n.len > 0).sort((x, y) => x.start - y.start);
-    // until a phrase's default is rendered (just after switching lanes), its own render less the
-    // curve it was made with (its request's, in its own time, s) stands in: close, but off where
-    // the voice lags the curve
-    const base = a.phrases.map((ph, i) => {
-      const r = this.host.base(i);
-      if (r) return { r, less: undefined };
-      const own = this.host.phrase(i);
-      const less = (ph.request as { curves?: Record<string, [number, number][]> }).curves?.[l.id] ?? [];
-      return own ? { r: own, less } : undefined;
-    });
-    return beats.map((beat) => {
-      const sec = this.beatToSec(beat);
-      for (let i = 0; i < a.phrases.length; i++) {
-        const b = base[i];
-        if (!b) continue;
-        const t = sec - a.phrases[i].start;
-        const f = t * b.r.rate;
-        if (f < 0 || f > b.r.f0.length - 1) continue;
-        const n = notes.find((q) => beat >= q.start && beat < q.start + q.len);
-        const midi = n ? n.midi : null;
-        // between the render's frames (every HOP samples), a straight line: not a staircase
-        const k = Math.floor(f), u = f - k;
-        const v0 = lb.value(b.r, k, midi), v1 = k + 1 < b.r.f0.length ? lb.value(b.r, k + 1, midi) : v0;
-        const v = v0 === null ? (u >= 0.5 ? v1 : null) : v1 === null ? (u < 0.5 ? v0 : null) : v0 + (v1 - v0) * u;
-        // the request's curves are resampled lines, 0 outside them: no fade
-        return v !== null && b.less ? v - curveAt(b.less, t, 1e-9) : v;
-      }
-      return null;
-    });
-  }
-
-  /**
-   * The value, the offset drawn from `base` (the default, per column), in red where it differs
-   * from the default; nothing where the offset is ~0 (the default line alone). Where `base`
-   * is null the offset is drawn from the lane's fallback, or not at all.
-   */
-  private offsetLine(g: CanvasRenderingContext2D, l: Lane, y: (v: number) => number, xs: number[], offs: number[], base: (number | null)[]): void {
-    const path = new Path2D();
-    // below this the offset is invisibly small
-    const eps = (l.hi - l.lo) * 0.005;
-    const fallback = l.base.from === "render" ? l.base.fallback : undefined;
-    for (let i = 1; i < xs.length; i++) {
-      const o0 = offs[i - 1], o1 = offs[i];
-      if (Math.abs(o0) <= eps && Math.abs(o1) <= eps) continue;
-      // a step between "drawn from the default" and "drawn from the fallback" isn't a line
-      if ((base[i - 1] === null) !== (base[i] === null)) continue;
-      const b0 = base[i - 1] ?? fallback, b1 = base[i] ?? fallback;
-      if (b0 === undefined || b1 === undefined) continue;
-      path.moveTo(xs[i - 1], y(b0 + o0));
-      path.lineTo(xs[i], y(b1 + o1));
-    }
-    g.lineWidth = 2;
-    g.lineCap = "round";
-    g.strokeStyle = C.edit;
-    g.stroke(path);
-    g.lineCap = "butt";
-  }
-
-
-
-}
-
-/** Insert (b, v) into sorted points, replacing any within `eps` beats. */
-function insert(pts: [number, number][], b: number, v: number, eps: number): void {
-  for (let i = pts.length - 1; i >= 0; i--) if (Math.abs(pts[i][0] - b) <= eps) pts.splice(i, 1);
-  let i = 0;
-  while (i < pts.length && pts[i][0] < b) i++;
-  pts.splice(i, 0, [b, v]);
 }

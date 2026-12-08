@@ -1,27 +1,28 @@
 //! Sing one phrase on a fresh voice, with its curves applied.
 //!
-//! How each lane reaches the engine without changing upstream:
-//! - **pitch**: the voice's public `bend` (a ratio on whatever the plan sings), set every control step;
+//! Curves hold absolute values. Where a curve is drawn, its value replaces what the plan or the
+//! voice settings would give; outside it, they do. How each lane reaches the engine without
+//! changing upstream:
+//! - **pitch**: F0 override gestures (one every few ms, strength far above the plan's) set the
+//!   absolute pitch; the plan's own bends/vibrato still sing where the curve is absent. The voice's
+//!   vibrato lane modulates on top of it;
 //! - **loudness, tension, breathiness, brightness, vibrato depth and rate**: `set_source`, every
-//!   control step they change. The plan's vibrato gestures are removed (they'd override the depth
-//!   on held vowels), so the voice's vibrato is the lanes' alone: none where nothing is drawn. The
-//!   glottis makes it (not `bend`, whose pitch glide would flatten a 6 Hz wobble).
-//!   The voice runs a control step every 64 output samples, so rendering in 64-sample chunks puts
-//!   each change on a control step;
-//! - **articulators**: the voice blends each articulator's target from the plan's gestures (a
-//!   weighted mean). This adds "override" gestures, one every few ms, of a strength far above the
-//!   plan's, whose target is the plan's own blended target there (from upstream's public
-//!   `GestureScore::blend`) plus the lane's offset. Neighbouring overrides' cosine ramps sum to 1,
-//!   so the target follows "plan + offset" smoothly, and the articulator still moves to it with its
-//!   own dynamics (no jumps).
+//!   control step. The plan's vibrato gestures are removed (they'd override the depth on held
+//!   vowels), so the voice's vibrato is the lanes' alone: none where nothing is drawn. The glottis
+//!   makes it;
+//! - **articulators**: absolute "override" gestures, one every few ms, of a strength far above the
+//!   plan's; their target is the plan's own blended target (from upstream's public
+//!   `GestureScore::blend`) blended toward the drawn value by the curve's end fade. Neighbouring
+//!   overrides' cosine ramps sum to 1, so the target follows the curve smoothly, and the articulator
+//!   still moves to it with its own dynamics.
 
 use crate::curves::{Curve, FADE};
 use crate::params::{self, artic_lane};
 use crate::project::VoiceSettings;
 use chimera::anatomy::human::{ArticKey, BodyMix, N_ARTIC, rest_tip};
 use chimera::control::articulators::artic_spec;
-use chimera::control::score::{ControlKey, Gesture, GestureScore, Targets};
-use chimera::math::{clamp, midi_to_hz, pow};
+use chimera::control::score::{Blended, ControlKey, Gesture, GestureScore, N_CONTROL, Targets};
+use chimera::math::{clamp, midi_to_hz};
 use chimera::phonetics::PlannedSegment;
 use chimera::phonetics::sing::{SongOptions, SungNote, plan_song};
 use chimera::voice::human_voice::{HumanVoice, SourcePatch, oversample_for};
@@ -52,7 +53,7 @@ pub struct RenderRequest {
     pub bpm: f64,
     pub voice: VoiceSettings,
     pub notes: Vec<SungNote>,
-    /// lane id → points (s from the request's 0, value)
+    /// lane id → points (s from the request's 0, absolute value)
     pub curves: BTreeMap<String, Vec<[f64; 2]>>,
 }
 
@@ -66,22 +67,30 @@ pub struct Rendered {
     pub rate: f64,
     /// pitch sung (Hz)
     pub f0: Vec<f32>,
+    /// the plan's own pitch (Hz; no curve, no vibrato), per frame
+    pub default_f0: Vec<f32>,
     /// voicing 0..1
     pub voicing: Vec<f32>,
     /// output RMS over each frame
     pub level: Vec<f32>,
     /// articulator positions, by articulator (in `ArticKey::ALL` order)
     pub artic: Vec<Vec<f32>>,
+    /// the plan's own articulator targets (no curve), per frame, by articulator
+    pub default_artic: Vec<Vec<f32>>,
     /// the phonemes and their times (s from the request's 0)
     pub segments: Vec<PlannedSegment>,
-    /// override gestures added for articulator lanes
+    /// override gestures added for the curves
     pub overrides: usize,
 }
 
 /// The plan's blended target for one articulator at `t`, as the voice computes it with `base` as the
 /// performer's posture (see upstream `ArticulatorBank::step`).
 fn plan_target(score: &GestureScore, k: ArticKey, t: f64, base: f64) -> f64 {
-    let b = score.blend(ControlKey::Artic(k), t);
+    target_of(&score.blend(ControlKey::Artic(k), t), k, base)
+}
+
+/// The same blend from an already-computed `Blended` (one `blend_all` per frame).
+fn target_of(b: &Blended, k: ArticKey, base: f64) -> f64 {
     if b.weight <= 0.0 {
         return base;
     }
@@ -110,23 +119,30 @@ fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     u * u * (3.0 - 2.0 * u)
 }
 
-/// The base posture the voice blends the plan with, for one articulator at `t` (see `TIP_FROM` for
-/// the tongue tip, whose base is estimated from the jaw's and tongue body's targets).
+/// The absolute target a lane gives one articulator at `t`: the plan's own target blended toward the
+/// drawn value by the curve's weight. This is what the override gestures command.
+fn lane_target(score: &GestureScore, curves: &[(ArticKey, Curve)], k: ArticKey, t: f64, base: &[f64; N_ARTIC]) -> f64 {
+    let plan = plan_target(score, k, t, base[k.index()]);
+    let v = match curves.iter().find(|(c, _)| *c == k) {
+        Some((_, c)) => plan + c.weight(t, FADE) * (c.value(t) - plan),
+        None => plan,
+    };
+    let spec = artic_spec(k);
+    clamp(v, spec.min, spec.max)
+}
+
+/// The base posture the voice blends the plan with for the tongue tip: the resting tip that follows
+/// the jaw's and tongue body's targets (see `TIP_FROM`).
 fn posture(score: &GestureScore, curves: &[(ArticKey, Curve)], k: ArticKey, t: f64, base: &[f64; N_ARTIC]) -> f64 {
     if !is_tip(k) {
         return base[k.index()];
     }
-    let target = |k: ArticKey| {
-        let d = curves.iter().find(|(c, _)| *c == k).map_or(0.0, |(_, c)| c.at(t, FADE));
-        let s = artic_spec(k);
-        clamp(plan_target(score, k, t, base[k.index()]) + d, s.min, s.max)
-    };
-    let tip = rest_tip(target(ArticKey::Jaw), target(ArticKey::TbX), target(ArticKey::TbY));
+    let tip = rest_tip(lane_target(score, curves, ArticKey::Jaw, t, base), lane_target(score, curves, ArticKey::TbX, t, base), lane_target(score, curves, ArticKey::TbY, t, base));
     if k == ArticKey::TtX { tip.x } else { tip.y }
 }
 
 /// Override gestures for the articulator lanes (see the module docs).
-fn overrides(plan: &[Gesture], curves: &[(ArticKey, Curve)], base: &[f64; N_ARTIC], end: f64) -> Vec<Gesture> {
+fn overrides(plan: &[Gesture], curves: &[(ArticKey, Curve)], base: &[f64; N_ARTIC], end: f64, coarse: f64) -> Vec<Gesture> {
     if curves.is_empty() {
         return Vec::new();
     }
@@ -137,29 +153,59 @@ fn overrides(plan: &[Gesture], curves: &[(ArticKey, Curve)], base: &[f64; N_ARTI
         .filter_map(|(k, c)| c.span(FADE).map(|(a, b)| (*k, c, a.max(0.0), b.min(end))))
         .filter(|s| s.3 > s.2)
         .collect();
-    // keep the score within its capacity, coarsening the steps if a lot is drawn
-    let budget = (GestureScore::CAPACITY - plan.len()).saturating_sub(256) as f64;
-    let total: f64 = spans.iter().map(|s| s.3 - s.2).sum();
-    let coarse = (total / budget.max(1.0)).max(0.0);
     let mut out = Vec::new();
     for (k, c, a, b) in spans {
         // the tip closes and releases fastest (~70 cm/s): it gets finer steps
         let step = (if is_tip(k) { TIP_STEP } else { OVERRIDE_STEP }).max(coarse);
-        let spec = artic_spec(k);
         let n = ((b - a) / step).ceil() as usize;
         for i in 0..=n {
-            let t = a + i as f64 * step;
-            let mut d = c.at(t, FADE);
+            let t = (a + i as f64 * step).min(b);
+            let w = c.weight(t, FADE);
+            if w <= 0.0 {
+                continue;
+            }
+            let mut w = w;
             if is_tip(k) {
-                let w = score.blend(ControlKey::Artic(k), t).weight;
-                if w < TIP_FROM {
+                let pw = score.blend(ControlKey::Artic(k), t).weight;
+                if pw < TIP_FROM {
                     continue;
                 }
-                d *= smoothstep(TIP_FROM, TIP_FULL, w);
+                // ease the tip lane in as the plan starts placing the tip
+                w *= smoothstep(TIP_FROM, TIP_FULL, pw);
             }
-            let target = clamp(plan_target(&score, k, t, posture(&score, curves, k, t, base)) + d, spec.min, spec.max);
+            let plan_target = plan_target(&score, k, t, posture(&score, curves, k, t, base));
+            let spec = artic_spec(k);
+            let target = clamp(plan_target + w * (c.value(t) - plan_target), spec.min, spec.max);
             out.push(Gesture::new(t, t, step, step, OVERRIDE_STRENGTH, Targets::default().with(k, target)));
         }
+    }
+    out
+}
+
+/// Override gestures for the absolute pitch curve: one F0 target every few ms. The plan's own pitch
+/// gestures still apply outside the curve; the overrides' strength wins where it is drawn.
+fn pitch_overrides(c: &Curve, end: f64, step: f64) -> Vec<Gesture> {
+    let (a, b) = match c.span(0.0) {
+        // a single point is a short blip, not an empty curve
+        Some((a, b)) if b > a => (a, b),
+        _ => match c.span(FADE) {
+            Some(v) => v,
+            None => return Vec::new(),
+        },
+    };
+    let (a, b) = (a.max(0.0), b.min(end));
+    if b < a {
+        return Vec::new();
+    }
+    let step = step.max(1e-3);
+    let n = ((b - a) / step).ceil() as usize;
+    let mut out = Vec::with_capacity(n + 1);
+    for i in 0..=n {
+        let t = (a + i as f64 * step).min(b);
+        let midi = clamp(c.value(t), 0.0, 127.0);
+        // a smooth entry/exit at the ends, the usual crossfade inside
+        let ramp = if i == 0 || i == n { FADE } else { step };
+        out.push(Gesture::new(t, t, ramp, ramp, OVERRIDE_STRENGTH, Targets::default().with(ControlKey::F0, midi_to_hz(midi))));
     }
     out
 }
@@ -182,20 +228,26 @@ fn without_vibrato(gestures: &[Gesture]) -> Vec<Gesture> {
         .collect()
 }
 
-/// The source settings at `t`: the voice's own, offset by the source lanes.
-fn source_at(v: &VoiceSettings, lanes: &[(&'static str, Curve)], t: f64) -> (SourcePatch, f64) {
-    let at = |id: &str| lanes.iter().find(|(k, _)| *k == id).map_or(0.0, |(_, c)| c.at(t, FADE));
-    let loud = clamp(at(params::LOUDNESS), -100.0, 100.0);
-    let patch = SourcePatch {
-        pressure: Some(v.pressure * (1.0 + loud / 100.0)),
-        tension: Some(clamp(v.tension + at(params::TENSION), 0.0, 1.0)),
-        breathiness: Some(clamp(v.breathiness + at(params::BREATHINESS), 0.0, 1.0)),
-        brightness: Some(clamp(v.brightness + at(params::BRIGHTNESS), 0.0, 1.0)),
-        vibrato_depth: Some(clamp(at(params::VIBRATO), 0.0, MAX_VIBRATO)),
-        vibrato_rate: Some(clamp(v.vibrato_rate + at(params::VIBRATO_RATE), MIN_RATE, MAX_RATE)),
+/// The source settings at `t`: the voice's own, blended toward each lane's absolute value where it
+/// is drawn. A curve that ends blends back into the voice's setting instead of jumping.
+fn source_at(v: &VoiceSettings, lanes: &[(&'static str, Curve)], t: f64) -> SourcePatch {
+    let at = |id: &str| lanes.iter().find(|(k, _)| *k == id).map(|(_, c)| (c.value(t), c.weight(t, FADE)));
+    let blend = |x: f64, w: f64, default: f64| default + w * (x - default);
+    let loud = at(params::LOUDNESS).map_or(100.0, |(x, w)| blend(x, w, 100.0).clamp(0.0, 200.0));
+    let tension = at(params::TENSION).map_or(v.tension, |(x, w)| blend(x, w, v.tension).clamp(0.0, 1.0));
+    let breathiness = at(params::BREATHINESS).map_or(v.breathiness, |(x, w)| blend(x, w, v.breathiness).clamp(0.0, 1.0));
+    let brightness = at(params::BRIGHTNESS).map_or(v.brightness, |(x, w)| blend(x, w, v.brightness).clamp(0.0, 1.0));
+    let depth = at(params::VIBRATO).map_or(0.0, |(x, w)| (w * x).clamp(0.0, MAX_VIBRATO));
+    let rate = at(params::VIBRATO_RATE).map_or(v.vibrato_rate, |(x, w)| blend(x, w, v.vibrato_rate).clamp(MIN_RATE, MAX_RATE));
+    SourcePatch {
+        pressure: Some(v.pressure * loud / 100.0),
+        tension: Some(tension),
+        breathiness: Some(breathiness),
+        brightness: Some(brightness),
+        vibrato_depth: Some(depth),
+        vibrato_rate: Some(rate),
         ..Default::default()
-    };
-    (patch, pow(2.0, at(params::PITCH) / 1200.0))
+    }
 }
 
 /// Render one phrase.
@@ -221,39 +273,60 @@ pub fn render(req: &RenderRequest) -> Rendered {
 
     let plan = if req.notes.is_empty() { Default::default() } else { plan_song(&req.notes, &SongOptions { body, bpm: req.bpm, t0: LEAD, vibrato: 0.0 }) };
     let end = plan.end + TAIL;
+    // the plan's own targets, for the "default" line the editor draws under a curve
+    let mut plan_score = GestureScore::new();
+    plan_score.add_all(&plan.gestures);
+    let rest = v.artic.target.to_array();
 
     let mut source_lanes: Vec<(&'static str, Curve)> = Vec::new();
     let mut artic_lanes: Vec<(ArticKey, Curve)> = Vec::new();
+    let mut pitch: Option<Curve> = None;
     for (id, pts) in &req.curves {
         let c = Curve::new(pts);
         if c.is_empty() {
             continue;
         }
-        if let Some(k) = params::SOURCE_LANES.iter().find(|s| **s == id.as_str()) {
+        if id == params::PITCH {
+            pitch = Some(c);
+        } else if let Some(k) = params::SOURCE_LANES.iter().find(|s| **s == id.as_str()) {
             source_lanes.push((k, c));
         } else if let Some(k) = artic_lane(id) {
             artic_lanes.push((k, c));
         }
     }
-    let base = v.artic.target.to_array();
-    let extra = overrides(&plan.gestures, &artic_lanes, &base, end);
+    // keep the score within its capacity, coarsening the steps if a lot is drawn
+    let budget = (GestureScore::CAPACITY - plan.gestures.len()).saturating_sub(256) as f64;
+    let span_len = |c: &Curve| c.span(FADE).map_or(0.0, |(a, b)| (b - a).max(0.0));
+    let pitch_span = pitch.as_ref().map_or(0.0, span_len);
+    let artic_total: f64 = artic_lanes.iter().map(|(_, c)| span_len(c)).sum();
+    let coarse = ((pitch_span + artic_total) / budget.max(1.0)).max(0.0);
+    let pitch_extra = pitch.as_ref().map(|c| pitch_overrides(c, end, OVERRIDE_STEP.max(coarse))).unwrap_or_default();
+    let extra = overrides(&plan.gestures, &artic_lanes, &rest, end, coarse);
     let mut gestures = without_vibrato(&plan.gestures);
+    gestures.extend_from_slice(&pitch_extra);
     gestures.extend_from_slice(&extra);
     v.schedule(&gestures);
 
     let n = (fs * end).round().max(0.0) as usize;
-    let mut out = Rendered { audio: vec![0.0; n], rate: fs / HOP as f64, artic: vec![Vec::new(); N_ARTIC], segments: plan.segments, overrides: extra.len(), ..Default::default() };
+    let mut out = Rendered {
+        audio: vec![0.0; n],
+        rate: fs / HOP as f64,
+        artic: vec![Vec::new(); N_ARTIC],
+        default_artic: vec![Vec::new(); N_ARTIC],
+        segments: plan.segments,
+        overrides: extra.len() + pitch_extra.len(),
+        ..Default::default()
+    };
     let mut applied: Option<SourcePatch> = None;
     let mut acc = 0.0f64;
     let mut pos = 0;
     while pos < n {
         if !source_lanes.is_empty() {
-            let (patch, bend) = source_at(vs, &source_lanes, pos as f64 / fs);
+            let patch = source_at(vs, &source_lanes, pos as f64 / fs);
             if applied != Some(patch) {
                 v.set_source(&patch);
                 applied = Some(patch);
             }
-            v.bend = bend;
         }
         let m = CHUNK.min(n - pos);
         v.render(&mut out.audio[pos..pos + m]);
@@ -262,12 +335,34 @@ pub fn render(req: &RenderRequest) -> Rendered {
         }
         pos += m;
         if pos % HOP == 0 {
+            let t = pos as f64 / fs;
             out.f0.push(v.glottis.f0_now as f32);
             out.voicing.push(v.glottis.voicing as f32);
             out.level.push((acc / HOP as f64).sqrt() as f32);
             acc = 0.0;
             for (k, x) in ArticKey::ALL.iter().zip(out.artic.iter_mut()) {
                 x.push(v.artic.x.get(*k) as f32);
+            }
+            // the same frame without this phrase's curves: the plan's own pitch and articulator
+            // targets (so the editor can draw the "default" line under the drawn curve)
+            let mut b = [Blended::default(); N_CONTROL];
+            plan_score.blend_all(t, &mut b);
+            let pf = b[ControlKey::F0.index()];
+            let plan_hz = if pf.weight > 0.0 { (first * 0.02 + pf.value * pf.weight) / (0.02 + pf.weight) } else { first };
+            out.default_f0.push(plan_hz as f32);
+            let plan_at = |k: ArticKey| target_of(&b[ControlKey::Artic(k).index()], k, rest[k.index()]);
+            let tip = rest_tip(plan_at(ArticKey::Jaw), plan_at(ArticKey::TbX), plan_at(ArticKey::TbY));
+            for (k, x) in ArticKey::ALL.iter().zip(out.default_artic.iter_mut()) {
+                let target = if is_tip(*k) {
+                    if b[ControlKey::Artic(*k).index()].weight < TIP_FROM {
+                        if *k == ArticKey::TtX { tip.x } else { tip.y }
+                    } else {
+                        plan_at(*k)
+                    }
+                } else {
+                    plan_at(*k)
+                };
+                x.push(target as f32);
             }
         }
     }

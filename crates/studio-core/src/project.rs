@@ -1,6 +1,6 @@
 //! The editor's project and how it splits into phrases.
 
-use crate::curves::{Curve, FADE};
+use crate::curves::Curve;
 use crate::lyrics::{ipa, read_phrase};
 use crate::params::known;
 use crate::render::{LEAD, RenderRequest, TAIL};
@@ -20,8 +20,8 @@ pub struct VoiceSettings {
     pub breathiness: f64,
     pub brightness: f64,
     pub roughness: f64,
-    /// vibrato rate (Hz), which the `vibratoRate` lane offsets. There's no built-in vibrato depth:
-    /// the `vibrato` lane draws it (old projects' `vibrato` field is ignored).
+    /// vibrato rate (Hz); the `vibratoRate` lane sets it absolutely where drawn. There's no built-in
+    /// vibrato depth: the `vibrato` lane draws it (old projects' `vibrato` field is ignored).
     pub vibrato_rate: f64,
 }
 
@@ -70,7 +70,7 @@ pub struct Project {
     pub tones: bool,
     #[serde(default)]
     pub notes: Vec<Note>,
-    /// lane id → points (beat, value); see `params`
+    /// lane id → points (beat, absolute value); see `params`
     #[serde(default)]
     pub curves: BTreeMap<String, Vec<[f64; 2]>>,
     /// output sample rate (Hz)
@@ -174,15 +174,16 @@ pub fn analyze(p: &Project, lex: &MandarinLexicon) -> Analysis {
         let (li, llen) = sung[b];
         let to = (p.notes[li].start + llen) * spb;
         let start = from - LEAD;
-        // the curves' share of this phrase, in its own time (s from the request's 0)
+        // the curves' share of this phrase, in its own time (s from the request's 0): clip the
+        // absolute points to the phrase and convert beats to seconds, not resample — what is
+        // drawn is a polyline, and the engine gets that same polyline
         // (the plan may run a little past the last beat: its release, a held nasal)
-        let lo = start;
-        let hi = to + TAIL + 0.5;
-        let fade = FADE / spb;
+        let lo = start / spb;
+        let hi = (to + TAIL + 0.5) / spb;
         let mut pc = BTreeMap::new();
         for (id, c) in &curves {
-            if let Some(pts) = c.resample(hi - lo, fade, |t| (t + start) / spb) {
-                pc.insert(id.to_string(), pts);
+            if let Some(pts) = c.clip(lo, hi) {
+                pc.insert(id.to_string(), pts.iter().map(|p| [p[0] * spb - start, p[1]]).collect());
             }
         }
         phrases.push(PhraseJob {

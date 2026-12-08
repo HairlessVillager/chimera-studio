@@ -3,6 +3,7 @@ import { Editor, type EditTool } from "./editor.ts";
 import { Renderer } from "./renderer.ts";
 import { FS, Player, wav } from "./audio.ts";
 import { DEFAULT_VOICE, LANES, emptyProject, lane, splitLyrics, type Project, type VoiceSettings } from "./model.ts";
+import { prune } from "./curve.ts";
 
 const BASE = import.meta.env.BASE_URL;
 const SAVE_KEY = "chimera-studio:project";
@@ -25,7 +26,7 @@ const editor = new Editor(
     project: () => project,
     analysis: () => renderer.analysis,
     phrase: (i) => renderer.phrase(i),
-    base: (i) => renderer.base(i),
+    last: (i) => renderer.last(i),
     playhead: () => (player.playing ? player.position() : playhead),
     setPlayhead: (s) => {
       playhead = s;
@@ -43,8 +44,8 @@ const editor = new Editor(
 /** Normalise what the UI may leave untidy (curve points in order, numbers sane). */
 function tidy(p: Project): void {
   for (const [k, pts] of Object.entries(p.curves)) {
+    prune(pts);
     if (!pts.length) delete p.curves[k];
-    else pts.sort((a, b) => a[0] - b[0]);
   }
 }
 
@@ -61,7 +62,11 @@ function commit(): void {
 }
 
 function changed(): void {
-  localStorage.setItem(SAVE_KEY, saved);
+  try {
+    localStorage.setItem(SAVE_KEY, saved);
+  } catch (err) {
+    console.error("saving the project locally failed:", err);
+  }
   renderer.update(project);
   syncControls();
   editor.invalidate();
@@ -70,7 +75,14 @@ function changed(): void {
 function load(p: Project, record = true): void {
   // `vibrato` (a built-in depth) is gone: the vibrato lane draws it now
   const { vibrato: _, ...voice } = (p.voice ?? {}) as Partial<VoiceSettings> & { vibrato?: number };
-  const next = { ...emptyProject(), ...p, voice: { ...DEFAULT_VOICE, ...voice } };
+  const next: Project = { ...emptyProject(), ...p, voice: { ...DEFAULT_VOICE, ...voice } };
+  // curves used to be offsets from a rendered default; absolute values can't be recovered from
+  // them, so an old project starts with no curves rather than with wrong ones
+  if ((p as Partial<Project>).version !== 2) {
+    next.version = 2;
+    next.curves = {};
+    console.warn("old project: curves were offsets; cleared them (curves now hold absolute values)");
+  }
   if (record && saved) undo.push(saved);
   project = next;
   saved = JSON.stringify(project);
@@ -165,18 +177,20 @@ function syncControls(): void {
     b.classList.toggle("on", b.dataset.tool === editor.tool);
   }
   const l = lane(editor.lane);
-  const base = l.base.from === "render" ? "不画此曲线时渲染出的值" : "声音设置里的默认值";
   // the roll draws pitch, and only in the pitch lane is what it draws the shown lane's curve
   const rolling = editor.tool === "pitch" && l.id === "pitch";
+  const rest =
+    l.id === "pitch"
+      ? "引擎规划（含声调）"
+      : l.id === "vibrato"
+        ? "0（不颤）"
+        : l.id === "loudness" || l.id === "tension" || l.id === "breathiness" || l.id === "brightness" || l.id === "vibratoRate"
+          ? "顶部的声音设置"
+          : "引擎规划";
+  const base = l.id === "vibrato" ? "0（不颤）" : l.default ? "顶部的声音设置" : l.id === "pitch" ? "引擎规划的音高" : "引擎规划的器官目标";
   $("lane-hint").textContent = rolling
-    ? `${l.label}：${l.hint}。在下面的轨道或钢琴卷帘上画：线的高度就是实际音高；右键（或 Alt）擦除；暗蓝线是${base}，红线是改过的值。`
-    : `${l.label}：${l.hint}。左键画线，右键（或 Alt）擦除；画的是实际值；暗蓝线是${base}，红线是改过的值。`;
-}
-
-/** Have the renderer render the shown lane's default, where that is a render. */
-function watchLane(): void {
-  const l = lane(editor.lane);
-  renderer.watch(l.base.from === "render" ? l.id : null);
+    ? `${l.label}：${l.hint}。在卷帘或下面的轨道上画：线的高度就是音高，画的是什么就唱什么；右键（或 Alt）删点。蓝线是${base}，红线是你画的值，橙线是实际唱出的音高。`
+    : `${l.label}：${l.hint}。左键画绝对值，右键（或 Alt）删点；蓝线是${base}，红线是你画的值；没画到的地方按${rest}。`;
 }
 
 // lane buttons
@@ -193,8 +207,7 @@ function watchLane(): void {
       b.textContent = l.label;
       b.title = l.hint;
       b.onclick = () => {
-        editor.lane = l.id;
-        watchLane();
+        editor.setLane(l.id);
         syncControls();
         editor.invalidate();
       };
@@ -208,7 +221,6 @@ function watchLane(): void {
 // the cursor: lyrics (the roll edits notes and their text) or pitch (the roll draws the curve)
 function setTool(t: EditTool): void {
   editor.setTool(t);
-  watchLane();
   syncControls();
   editor.invalidate();
 }
@@ -364,7 +376,6 @@ async function start(): Promise<void> {
     $("status").textContent = `引擎加载失败：${err}`;
     return;
   }
-  watchLane();
   const stored = localStorage.getItem(SAVE_KEY);
   let p: Project | null = null;
   if (stored) {

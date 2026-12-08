@@ -24,16 +24,8 @@ export class Renderer {
   /** each phrase's request, as JSON (its cache key) */
   private keys: string[] = [];
   private cache = new Map<string, Rendered>();
-  /** the lane whose default is rendered (see `watch`), if any */
-  private baseLane: string | null = null;
-  /**
-   * each phrase's request without the watched lane's curve, as JSON: its render is the phrase's
-   * default for that lane. The same key as the phrase's own when it has no such curve, and
-   * unchanged by that lane's edits, so it costs a render only when needed.
-   */
-  private baseKeys: string[] = [];
-  /** each phrase's last finished default render's key, drawn while an edit re-renders it */
-  private shownBase: (string | undefined)[] = [];
+  /** the last render shown for each phrase: the default line stays while a re-render runs */
+  private shown: (Rendered | undefined)[] = [];
   private pending = new Set<string>();
   private queue: Job[] = [];
   private analyst!: Worker;
@@ -90,22 +82,9 @@ export class Renderer {
     return this.cache.get(this.keys[i]);
   }
 
-  /**
-   * Render each phrase without lane `id`'s curve too (its default), or nothing more (null); the
-   * last call wins. Defaults render after the phrases themselves.
-   */
-  watch(id: string | null): void {
-    if (id === this.baseLane) return;
-    this.baseLane = id;
-    this.planBase(() => undefined);
-    this.pump();
-    this.onChange();
-  }
-
-  /** Phrase i without the watched lane's curve (while that re-renders, the previous one, if any). */
-  base(i: number): Rendered | undefined {
-    const k = this.cache.has(this.baseKeys[i]) ? this.baseKeys[i] : this.shownBase[i];
-    return k === undefined ? undefined : this.cache.get(k);
+  /** Phrase i's render, or the one it had before the current re-render (for the default line). */
+  last(i: number): Rendered | undefined {
+    return this.phrase(i) ?? this.shown[i];
   }
 
   /** phrases rendered / phrases in the project */
@@ -121,46 +100,27 @@ export class Renderer {
     }
     if (m.type !== "analysis" || m.id !== this.analysisId) return;
     this.error = "";
-    const old = this.analysis?.phrases ?? [];
-    const oldBase = this.baseKeys.map((k, i) => (this.cache.has(k) ? k : this.shownBase[i]));
+    const old = this.analysis;
+    const oldShown = this.shown;
     this.analysis = m.analysis;
     this.keys = m.analysis.phrases.map((p) => JSON.stringify(p.request));
-    // a phrase that is still the same phrase (start, notes) keeps showing its last default
-    this.planBase((i) => {
-      const o = old[i], p = m.analysis.phrases[i];
-      return o && o.start === p.start && o.notes.join() === p.notes.join() ? oldBase[i] : undefined;
+    // keep showing a phrase's last render (for the default line) while its new one runs
+    this.shown = m.analysis.phrases.map((p, i) => {
+      const o = old?.phrases[i];
+      return o && o.start === p.start && o.notes.join() === p.notes.join() ? oldShown[i] : undefined;
     });
-    this.pump();
-    this.onChange();
-  }
-
-  /** Work out the defaults' keys (`carry`: what to show for phrase i until its default is in), and queue. */
-  private planBase(carry: (i: number) => string | undefined): void {
-    const phrases = this.analysis?.phrases ?? [];
-    const lane = this.baseLane;
-    this.baseKeys = phrases.map((p, i) => {
-      const r = p.request as { curves?: Record<string, unknown> };
-      if (lane === null || !r.curves || !(lane in r.curves)) return this.keys[i];
-      const curves = { ...r.curves };
-      delete curves[lane];
-      return JSON.stringify({ ...r, curves });
-    });
-    this.shownBase = this.baseKeys.map((k, i) => (this.cache.has(k) ? k : carry(i)));
-    const wanted = new Set([...this.keys, ...this.baseKeys]);
-    // drop queued work nobody needs any more, then queue what isn't rendered or on its way: the
-    // phrases first, their defaults after
+    const wanted = new Set(this.keys);
     this.queue = this.queue.filter((j) => wanted.has(j.key));
     const queued = new Set(this.queue.map((j) => j.key));
-    for (const k of [...this.keys, ...this.baseKeys]) {
+    for (const k of this.keys) {
       if (!this.cache.has(k) && !this.pending.has(k) && !queued.has(k)) {
         this.queue.push({ key: k, id: this.nextId++ });
         queued.add(k);
       }
     }
-    // phrases go ahead of defaults queued earlier
-    const phrase = new Set(this.keys);
-    this.queue.sort((x, y) => Number(!phrase.has(x.key)) - Number(!phrase.has(y.key)));
     this.trim(wanted);
+    this.pump();
+    this.onChange();
   }
 
   private fromPool(w: Worker, m: FromWorker): void {
@@ -169,9 +129,10 @@ export class Renderer {
     if (job) this.pending.delete(job.key);
     if (m.type === "rendered" && job) {
       this.cache.set(job.key, m.result);
-      this.baseKeys.forEach((k, i) => k === job.key && (this.shownBase[i] = k));
-    }
-    else if (m.type === "error") this.error = m.message;
+      this.keys.forEach((k, i) => {
+        if (k === job.key) this.shown[i] = m.result;
+      });
+    } else if (m.type === "error") this.error = m.message;
     this.idle.push(w);
     this.pump();
     this.onChange();
@@ -193,7 +154,7 @@ export class Renderer {
     if (this.cache.size <= CACHE_LIMIT) return;
     for (const k of this.cache.keys()) {
       if (this.cache.size <= CACHE_LIMIT) break;
-      if (!wanted.has(k) && !this.shownBase.includes(k)) this.cache.delete(k);
+      if (!wanted.has(k)) this.cache.delete(k);
     }
   }
 

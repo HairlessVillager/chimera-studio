@@ -1,35 +1,33 @@
-//! The curve lanes the editor offers. Every lane is an offset from what the plan and the voice
-//! settings give (0: unchanged), like a parameter lane in a singing editor.
+//! The curve lanes the editor offers. Every lane's curve holds absolute values (what the panel
+//! draws); the engine uses them where they are drawn and its own plan/voice settings elsewhere.
 
 use chimera::anatomy::human::ArticKey;
 
-/// Pitch deviation (cents): bends whatever the plan sings.
+/// Absolute pitch (midi note number). Overrides the plan's pitch where drawn.
 pub const PITCH: &str = "pitch";
-/// Loudness (percent of the lung pressure, -100..+100).
+/// Absolute loudness (percent of the lung pressure, 100 = the voice's setting).
 pub const LOUDNESS: &str = "loudness";
-/// Fold tension offset (0..1 scale).
+/// Absolute fold tension (0..1).
 pub const TENSION: &str = "tension";
-/// Breathiness offset (0..1 scale).
+/// Absolute breathiness (0..1).
 pub const BREATHINESS: &str = "breathiness";
-/// Brightness offset (0..1 scale).
+/// Absolute brightness (0..1).
 pub const BRIGHTNESS: &str = "brightness";
-
-/// Vibrato depth (cents, 0 and up). The plan's own vibrato is removed, so this is the only vibrato:
-/// 0 sings none.
+/// Absolute vibrato depth (cents, 0 = none).
 pub const VIBRATO: &str = "vibrato";
-/// Vibrato rate offset (Hz) from the voice's `vibrato_rate`.
+/// Absolute vibrato rate (Hz).
 pub const VIBRATO_RATE: &str = "vibratoRate";
 
 /// The source lanes, applied at control rate through the voice's public source settings.
-pub const SOURCE_LANES: [&str; 7] = [PITCH, LOUDNESS, TENSION, BREATHINESS, BRIGHTNESS, VIBRATO, VIBRATO_RATE];
+pub const SOURCE_LANES: [&str; 6] = [LOUDNESS, TENSION, BREATHINESS, BRIGHTNESS, VIBRATO, VIBRATO_RATE];
 
 /// An articulator lane: its id is the engine's articulator name (`jaw`, `tbX`, `velum`, ...), and its
-/// value is an offset added to the articulator's target, in the engine's units.
+/// value is the absolute target position, in the engine's units.
 pub fn artic_lane(id: &str) -> Option<ArticKey> {
     ArticKey::from_name(id)
 }
 
 /// Whether the engine understands this lane id.
 pub fn known(id: &str) -> bool {
-    SOURCE_LANES.contains(&id) || artic_lane(id).is_some()
+    id == PITCH || SOURCE_LANES.contains(&id) || artic_lane(id).is_some()
 }

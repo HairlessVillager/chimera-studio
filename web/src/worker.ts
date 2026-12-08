@@ -37,7 +37,10 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       self.postMessage({ type: "analysis", id: m.id, analysis: engine().analyze(m.project) });
     } else if (m.type === "render") {
       const r = engine().render(m.request);
-      self.postMessage({ type: "rendered", id: m.id, result: r }, [r.audio.buffer, r.f0.buffer, r.voicing.buffer, r.level.buffer, ...r.artic.map((a) => a.buffer)]);
+      self.postMessage(
+        { type: "rendered", id: m.id, result: r },
+        [r.audio.buffer, r.f0.buffer, r.voicing.buffer, r.level.buffer, r.defaultF0.buffer, ...r.artic.map((a) => a.buffer), ...r.defaultArtic.map((a) => a.buffer)],
+      );
     }
   } catch (err) {
     studio = null;

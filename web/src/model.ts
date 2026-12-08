@@ -18,24 +18,26 @@ export interface VoiceSettings {
   breathiness: number;
   brightness: number;
   roughness: number;
-  /** vibrato rate (Hz), offset by the `vibratoRate` lane; the vibrato's depth is the `vibrato` lane */
+  /** vibrato rate (Hz), the `vibratoRate` lane sets it absolutely */
   vibratoRate: number;
 }
 
 export interface Project {
+  /** project format: 2 = curves hold absolute values */
+  version: number;
   bpm: number;
   body: { female: number; child: number };
   voice: VoiceSettings;
   tones: boolean;
   notes: Note[];
-  /** lane id → points [beat, value], sorted by beat */
+  /** lane id → points [beat, absolute value], sorted by beat */
   curves: Record<string, [number, number][]>;
 }
 
 export const DEFAULT_VOICE: VoiceSettings = { pressure: 9, tension: 0.55, breathiness: 0.15, brightness: 0.25, roughness: 0.1, vibratoRate: 6 };
 
 export function emptyProject(): Project {
-  return { bpm: 100, body: { female: 1, child: 0 }, voice: { ...DEFAULT_VOICE }, tones: true, notes: [], curves: {} };
+  return { version: 2, bpm: 100, body: { female: 1, child: 0 }, voice: { ...DEFAULT_VOICE }, tones: true, notes: [], curves: {} };
 }
 
 // ---------------------------------------------------------------- engine results
@@ -76,6 +78,10 @@ export interface Rendered {
   voicing: Float32Array;
   level: Float32Array;
   artic: Float32Array[];
+  /** the plan's own pitch (Hz; no curve, no vibrato), per frame */
+  defaultF0: Float32Array;
+  /** the plan's own articulator targets (no curve), per frame, by articulator */
+  defaultArtic: Float32Array[];
   segments: PlannedSegment[];
   overrides: number;
   audio: Float32Array;
@@ -94,100 +100,63 @@ export const ARTIC_RANGE: Record<(typeof ARTIC_KEYS)[number], [number, number]> 
 };
 
 /**
- * Where a lane's default (its value with no curve drawn) comes from. A lane is drawn as its value,
- * and stored as the offset from this default (what the engine takes).
+ * A parameter lane. Its curve holds the value itself (absolute), not an offset from a default:
+ * `lo..hi` is the value range the panel draws, and the engine is told the same values.
  */
-export type LaneBase =
-  /** the voice settings: the same all along */
-  | { from: "voice"; value: (v: VoiceSettings) => number }
-  /**
-   * what the phrase sings rendered without this lane's curve, at a frame (`midi`: the note there,
-   * if any); null where it has none. Where nothing was rendered the offset is drawn from
-   * `fallback`, or not at all.
-   */
-  | { from: "render"; value: (r: Rendered, frame: number, midi: number | null) => number | null; fallback?: number };
-
 export interface Lane {
   id: string;
   label: string;
-  /** what + and − do */
   hint: string;
   unit: string;
-  /** the value's drawing range */
+  /** the value range the panel draws (the pitch lane follows the roll's visible rows) */
   lo: number;
   hi: number;
   /** decimals shown */
   digits: number;
   group: "常用" | "发音器官";
-  base: LaneBase;
+  /**
+   * The default value drawn as the blue line where it is a constant (the voice settings); lanes
+   * whose default comes from the plan read it from the render instead.
+   */
+  default?: (v: VoiceSettings) => number;
 }
 
-const voice = (value: (v: VoiceSettings) => number): LaneBase => ({ from: "voice", value });
-
-/** An articulator lane: its value is where the articulator is (its target, offset). */
+/** An articulator lane: its value is the target position of the articulator, in engine units. */
 function artic(id: (typeof ARTIC_KEYS)[number], label: string, hint: string, unit = "cm"): Lane {
-  const k = ARTIC_KEYS.indexOf(id);
   const [lo, hi] = ARTIC_RANGE[id];
-  return { id, label, hint, unit, lo, hi, digits: 2, group: "发音器官", base: { from: "render", value: (r, i) => r.artic[k][i] } };
+  return { id, label, hint, unit, lo, hi, digits: 2, group: "发音器官" };
 }
 
 export const LANES: Lane[] = [
   {
-    id: "pitch", label: "音高偏移", hint: "+高 / −低", unit: "音分", lo: -200, hi: 200, digits: 0, group: "常用",
-    // cents from the note, where voiced; where nothing was sung, from the note itself
-    base: { from: "render", value: (r, i, midi) => (midi === null || r.voicing[i] < 0.3 || !(r.f0[i] > 20) ? null : 100 * (hzToMidi(r.f0[i]) - midi)), fallback: 0 },
+    id: "pitch", label: "音高", hint: "绝对值：画在哪就唱哪个音高，不跟音符走", unit: "MIDI", lo: 48, hi: 84, digits: 2, group: "常用",
   },
   // percent of the voice's lung pressure
-  { id: "loudness", label: "力度", hint: "+用力（受输出限幅，主要变音色）/ −轻声", unit: "%", lo: 20, hi: 180, digits: 0, group: "常用", base: voice(() => 100) },
-  { id: "tension", label: "张力", hint: "+紧 / −松", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", base: voice((v) => v.tension) },
-  { id: "breathiness", label: "气声", hint: "+气多 / −实", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", base: voice((v) => v.breathiness) },
-  { id: "brightness", label: "明亮度", hint: "+亮 / −暗", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", base: voice((v) => v.brightness) },
-  { id: "vibrato", label: "颤音幅度", hint: "颤音深度（不画就没有颤音）", unit: "音分", lo: 0, hi: 150, digits: 0, group: "常用", base: voice(() => 0) },
-  { id: "vibratoRate", label: "颤音频率", hint: "+快 / −慢，默认是顶部的颤音速度", unit: "Hz", lo: 1, hi: 12, digits: 1, group: "常用", base: voice((v) => v.vibratoRate) },
-  artic("jaw", "开口（下巴）", "+张大 / −合拢"),
-  artic("lipAp", "唇开合", "+张 / −闭"),
-  artic("lipProt", "唇前突", "+噘嘴 / −收"),
-  artic("lipWidth", "唇展", "+咧开 / −圆", ""),
-  artic("tbX", "舌位前后", "+前 / −后"),
-  artic("tbY", "舌位高低", "+高 / −低"),
-  artic("ttX", "舌尖前后", "+前 / −后（只在辅音摆放舌尖时生效）"),
-  artic("ttY", "舌尖高低", "+高 / −低（只在辅音摆放舌尖时生效）"),
-  artic("ttCurl", "卷舌", "+卷 / −平", ""),
-  artic("root", "舌根", "+前推 / −后缩"),
-  artic("velum", "鼻音（软腭）", "+鼻音多 / −少", "cm²"),
-  artic("larynx", "喉位", "+升高 / −降低"),
-  artic("epilarynx", "会厌收紧", "+鼻腔共鸣感（twang）", ""),
-  artic("ventricular", "室带", "+沙哑、嘶吼", ""),
+  { id: "loudness", label: "力度", hint: "绝对力度：100 = 顶部的气压，50 = 一半", unit: "%", lo: 20, hi: 180, digits: 0, group: "常用", default: () => 100 },
+  { id: "tension", label: "张力", hint: "绝对张力（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", default: (v) => v.tension },
+  { id: "breathiness", label: "气声", hint: "绝对气声（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", default: (v) => v.breathiness },
+  { id: "brightness", label: "明亮度", hint: "绝对明亮度（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", default: (v) => v.brightness },
+  { id: "vibrato", label: "颤音幅度", hint: "绝对深度（音分），0 = 不颤", unit: "音分", lo: 0, hi: 150, digits: 0, group: "常用", default: () => 0 },
+  { id: "vibratoRate", label: "颤音频率", hint: "绝对速度（Hz）", unit: "Hz", lo: 1, hi: 12, digits: 1, group: "常用", default: (v) => v.vibratoRate },
+  artic("jaw", "开口（下巴）", "下巴的目标位置（大 = 张开）"),
+  artic("lipAp", "唇开合", "唇开合的目标位置（大 = 张）"),
+  artic("lipProt", "唇前突", "唇前突的目标位置（大 = 噘嘴）"),
+  artic("lipWidth", "唇展", "唇展的目标位置（大 = 咧开）", ""),
+  artic("tbX", "舌位前后", "舌位前后的目标位置（大 = 前）"),
+  artic("tbY", "舌位高低", "舌位高低的目标位置（大 = 高）"),
+  artic("ttX", "舌尖前后", "舌尖前后的目标位置（只在辅音摆放舌尖时生效）"),
+  artic("ttY", "舌尖高低", "舌尖高低的目标位置（只在辅音摆放舌尖时生效）"),
+  artic("ttCurl", "卷舌", "卷舌的目标位置（大 = 卷）", ""),
+  artic("root", "舌根", "舌根的目标位置（大 = 前推）"),
+  artic("velum", "鼻音（软腭）", "软腭的目标位置（大 = 鼻音多）", "cm²"),
+  artic("larynx", "喉位", "喉位的目标位置（大 = 升高）"),
+  artic("epilarynx", "会厌收紧", "会厌收紧的目标位置（大 = 更紧）", ""),
+  artic("ventricular", "室带", "室带的目标位置（大 = 沙哑、嘶吼）", ""),
 ];
 
 export function lane(id: string): Lane {
   return LANES.find((l) => l.id === id) ?? LANES[0];
 }
-
-/** Piecewise-linear value of a curve, fading to 0 over `fadeBeats` outside its points (as the engine does). */
-export function curveAt(pts: [number, number][] | undefined, beat: number, fadeBeats: number): number {
-  if (!pts || pts.length === 0) return 0;
-  const first = pts[0], last = pts[pts.length - 1];
-  if (beat <= first[0]) {
-    const u = (first[0] - beat) / fadeBeats;
-    return u >= 1 ? 0 : first[1] * (1 - u);
-  }
-  if (beat >= last[0]) {
-    const u = (beat - last[0]) / fadeBeats;
-    return u >= 1 ? 0 : last[1] * (1 - u);
-  }
-  let lo = 0, hi = pts.length - 1;
-  while (hi - lo > 1) {
-    const m = (lo + hi) >> 1;
-    if (pts[m][0] <= beat) lo = m;
-    else hi = m;
-  }
-  const a = pts[lo], b = pts[hi];
-  return a[1] + ((b[1] - a[1]) * (beat - a[0])) / (b[0] - a[0]);
-}
-
-/** The engine's fade (s) from a curve's ends to 0 (studio-core `curves::FADE`). */
-export const FADE_S = 0.03;
 
 export const midiName = (m: number) => ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"][((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
 export const hzToMidi = (f: number) => 69 + 12 * Math.log2(f / 440);

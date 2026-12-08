@@ -61,18 +61,30 @@ fn phrases_split_at_rests_and_words_read_across_notes() {
 
 #[test]
 fn equal_requests_render_equal_samples() {
-    let (req, a) = one_phrase(serde_json::json!({"pitch": [[0.5, 50], [1.5, -50]], "jaw": [[1, 0.2]]}));
+    let (req, a) = one_phrase(serde_json::json!({"pitch": [[0.5, 58], [1.5, 56]], "jaw": [[1, 1.5]]}));
     let b = render(&req);
     assert_eq!(a.audio, b.audio);
 }
 
 #[test]
-fn the_pitch_lane_bends_the_sung_pitch() {
+fn the_pitch_lane_sets_an_absolute_pitch() {
     let (_, base) = one_phrase(serde_json::json!({}));
-    let (_, up) = one_phrase(serde_json::json!({"pitch": [[0, 100], [4, 100]]}));
+    // the first note is midi 57; the curve says "sing midi 58" everywhere it is drawn
+    let (_, up) = one_phrase(serde_json::json!({"pitch": [[0, 58], [4, 58]]}));
     let h = held(&base);
-    let ratio = mean(&up.f0[h.clone()]) / mean(&base.f0[h]);
-    assert!((ratio - 2f64.powf(1.0 / 12.0)).abs() < 0.004, "ratio {ratio}");
+    let midi = 69.0 + 12.0 * (mean(&up.f0[h]) / 440.0).log2();
+    assert!((midi - 58.0).abs() < 0.05, "sang midi {midi}");
+}
+
+#[test]
+fn the_render_keeps_the_plans_own_values_for_the_default_line() {
+    let (_, r) = one_phrase(serde_json::json!({"pitch": [[0, 58], [4, 58]]}));
+    let h = held(&r);
+    let midi = |f: &[f32]| 69.0 + 12.0 * (mean(f) / 440.0).log2();
+    assert!((midi(&r.default_f0[h.clone()]) - 57.0).abs() < 1.0, "default pitch {}", midi(&r.default_f0[h.clone()]));
+    assert_eq!(r.default_f0.len(), r.f0.len());
+    assert_eq!(r.default_artic.len(), 17);
+    assert_eq!(r.default_artic[0].len(), r.f0.len());
 }
 
 #[test]
@@ -80,49 +92,20 @@ fn the_loudness_lane_changes_the_level() {
     // upward the voice's output limiter (0.75) holds the level and a harder breath mostly changes
     // the tone, so the level is checked downward
     let (_, base) = one_phrase(serde_json::json!({}));
-    let (_, soft) = one_phrase(serde_json::json!({"loudness": [[0, -50], [4, -50]]}));
+    let (_, soft) = one_phrase(serde_json::json!({"loudness": [[0, 50], [4, 50]]}));
     let h = held(&base);
     let gain = mean(&soft.level[h.clone()]) / mean(&base.level[h]);
     assert!(gain < 0.7, "gain {gain}");
 }
 
 #[test]
-fn an_articulator_lane_offsets_the_articulator() {
+fn an_articulator_lane_sets_an_absolute_target() {
     let (_, base) = one_phrase(serde_json::json!({}));
-    let (_, open) = one_phrase(serde_json::json!({"jaw": [[0, 0.3], [4, 0.3]]}));
+    let (_, open) = one_phrase(serde_json::json!({"jaw": [[0, 1.5], [4, 1.5]]}));
     let j = ArticKey::Jaw.index();
     let h = held(&base);
-    let d = mean(&open.artic[j][h.clone()]) - mean(&base.artic[j][h]);
-    assert!((d - 0.3).abs() < 0.03, "jaw moved {d}");
-}
-
-/// The override gestures reproduce the plan's own targets (upstream's blend, as `plan_target`
-/// copies it): with a negligible offset, the articulators follow the plan as before.
-#[test]
-fn overrides_with_no_offset_follow_the_plan() {
-    let p: Project = serde_json::from_value(serde_json::json!({
-        "bpm": 100,
-        "notes": [
-            {"start": 0, "len": 1, "midi": 57, "lyric": "你"},
-            {"start": 1, "len": 1, "midi": 59, "lyric": "好"},
-            {"start": 2, "len": 1, "midi": 60, "lyric": "吗"},
-            {"start": 3, "len": 1, "midi": 62, "lyric": "想"}
-        ]
-    }))
-    .unwrap();
-    let lex = common::lexicon();
-    let base = render(&analyze(&p, &lex).phrases[0].request);
-    let mut q = p.clone();
-    for k in ["jaw", "tbX", "tbY", "ttY", "lipAp", "velum"] {
-        q.curves.insert(k.into(), vec![[0.0, 1e-9], [4.0, 1e-9]]);
-    }
-    let over = render(&analyze(&q, &lex).phrases[0].request);
-    assert!(over.overrides > 0);
-    for k in [ArticKey::Jaw, ArticKey::TbX, ArticKey::TbY, ArticKey::TtY, ArticKey::LipAp, ArticKey::Velum] {
-        let (a, b) = (&base.artic[k.index()], &over.artic[k.index()]);
-        let worst = a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
-        assert!(worst < 0.05, "{}: off by {worst}", k.name());
-    }
+    let m = mean(&open.artic[j][h]);
+    assert!((m - 1.5).abs() < 0.2, "jaw at {m} cm");
 }
 
 /// How the f0 wobbles over the first note's held vowel, before it glides to the next: peak to
@@ -146,7 +129,7 @@ fn there_is_no_vibrato_unless_drawn() {
 #[test]
 fn the_vibrato_lanes_set_its_depth_and_rate() {
     let (_, slow) = one_phrase(serde_json::json!({"vibrato": [[0, 60], [4, 60]]}));
-    let (_, fast) = one_phrase(serde_json::json!({"vibrato": [[0, 60], [4, 60]], "vibratoRate": [[0, 3], [4, 3]]}));
+    let (_, fast) = one_phrase(serde_json::json!({"vibrato": [[0, 60], [4, 60]], "vibratoRate": [[0, 9], [4, 9]]}));
     let (ptp, hz) = wobble(&slow);
     assert!((100.0..140.0).contains(&ptp), "60 cents deep swings {ptp} cents peak to peak");
     assert!((5.0..7.0).contains(&hz), "6 Hz vibrato at {hz} Hz");
