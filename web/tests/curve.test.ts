@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { insert, prune, removeBetween, removeNear, span, valueAt } from "../src/curve.ts";
+import { drawSegment, insert, prune, removeBetween, removeNear, span, valueAt } from "../src/curve.ts";
 
 describe("curve", () => {
   test("insert keeps the points in beat order and replaces the same beat", () => {
@@ -16,6 +16,15 @@ describe("curve", () => {
     const pts: [number, number][] = [[0, 1], [1, 2], [2, 3], [3, 4]];
     removeBetween(pts, 1, 2);
     expect(pts).toEqual([[0, 1], [3, 4]]);
+  });
+
+  test("redrawing a dense curve replaces swept points, including when doubling back", () => {
+    const pts: [number, number][] = [[0, 60], [1, 67], [1.1, 60], [1.2, 61], [1.3, 60], [2, 60], [3, 62]];
+    drawSegment(pts, 1, 1.3, 68);
+    drawSegment(pts, 1.3, 2, 69);
+    expect(pts).toEqual([[0, 60], [1, 67], [1.3, 68], [2, 69], [3, 62]]);
+    drawSegment(pts, 2, 1, 65);
+    expect(pts).toEqual([[0, 60], [1, 65], [2, 69], [3, 62]]);
   });
 
   test("removeNear removes the points under the eraser", () => {

@@ -25,6 +25,14 @@ export function insert(pts: CurvePoint[], beat: number, value: number, eps = 1e-
   }
 }
 
+/** Extend a freehand stroke, keeping its previous endpoint and replacing the swept points. */
+export function drawSegment(pts: CurvePoint[], from: number, to: number, value: number): void {
+  const first = upperBound(pts, Math.min(from, to));
+  const end = lowerBound(pts, Math.max(from, to));
+  if (end > first) pts.splice(first, end - first);
+  insert(pts, to, value);
+}
+
 /** Remove every point with `lo <= beat <= hi`. */
 export function removeBetween(pts: CurvePoint[], lo: number, hi: number): void {
   const a = lowerBound(pts, lo), z = upperBound(pts, hi);

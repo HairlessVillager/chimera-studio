@@ -5,7 +5,7 @@
  * Curves store absolute values. The pitch lane displays them in cents from the current note.
  */
 import { ARTIC_KEYS, lane, midiName, hzToMidi, type Analysis, type Lane, type Note, type Project, type Rendered } from "./model.ts";
-import { insert, removeBetween, removeNear, valueAt as curveValueAt, type CurvePoint } from "./curve.ts";
+import { drawSegment, insert, removeBetween, removeNear, valueAt as curveValueAt, type CurvePoint } from "./curve.ts";
 
 export interface EditorHost {
   project(): Project;
@@ -458,7 +458,7 @@ export class Editor {
       if (pts) removeBetween(pts, Math.min(b, d.lastBeat), Math.max(b, d.lastBeat));
     } else {
       const v = this.valueAt(d.lane, d.space, b, y);
-      if (Number.isFinite(v)) insert((this.p.curves[d.lane] ??= []), b, v);
+      if (Number.isFinite(v)) drawSegment((this.p.curves[d.lane] ??= []), d.lastBeat, b, v);
     }
     d.lastBeat = b;
     d.lastY = y;
