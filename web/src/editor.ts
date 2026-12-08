@@ -39,7 +39,7 @@ const C = {
   noteUnread: "#c0574f",
   phrase: "rgba(120,140,255,0.06)",
   pending: "rgba(255,200,80,0.10)",
-  f0: "#ffb547",
+  f0: "#facc15",
   /** the default line (no curve) */
   ref: "rgba(125,165,235,0.7)",
   /** the drawn curve */
@@ -566,12 +566,7 @@ export class Editor {
       });
       g.globalAlpha = 1;
     }
-    // with the pitch tool, the line the roll edits: the pitch itself in absolute midi, over the
-    // plan's own pitch (the blue default)
-    if (this.tool === "pitch") {
-      this.drawPitchDefault(g, w);
-      this.drawPitchCurve(g);
-    }
+    if (this.tool === "pitch") this.drawPitchCurve(g);
     // lyrics on top of the trace, pinyin above the note
     g.textBaseline = "middle";
     p.notes.forEach((n, i) => {
@@ -634,36 +629,6 @@ export class Editor {
       g.fillStyle = C.play;
       g.fillRect(Math.round(xx), 0, 1.5, h);
     }
-  }
-
-  /** The plan's own pitch without the curve: the blue line under the red one, on the roll. */
-  private drawPitchDefault(g: CanvasRenderingContext2D, w: number): void {
-    const a = this.host.analysis();
-    if (!a) return;
-    g.strokeStyle = C.ref;
-    g.lineWidth = 1.5;
-    g.beginPath();
-    for (let i = 0; i < a.phrases.length; i++) {
-      const r = this.host.last(i);
-      if (!r) continue;
-      let pen = false, prev = NaN;
-      for (let j = 0; j < r.defaultF0.length; j++) {
-        const xx = this.x(this.secToBeat(a.phrases[i].start + j / r.rate));
-        if (xx < KEYS - 2 || xx > w + 2 || !(r.defaultF0[j] > 20)) {
-          pen = false;
-          prev = NaN;
-          continue;
-        }
-        const v = hzToMidi(r.defaultF0[j]);
-        const yy = this.yPitch(v);
-        // a note change is a jump in the plan: leave a gap rather than a vertical line
-        if (pen && Math.abs(v - prev) <= 1.0) g.lineTo(xx, yy);
-        else g.moveTo(xx, yy);
-        pen = true;
-        prev = v;
-      }
-    }
-    g.stroke();
   }
 
   /** The pitch curve on the roll: absolute midi, one straight line through the points drawn. */
