@@ -185,7 +185,7 @@ function syncControls(): void {
 // lane buttons
 {
   const box = $("lane-parameters");
-  for (const group of ["常用", "发音器官"] as const) {
+  for (const group of ["常规", "发音器官"] as const) {
     const g = document.createElement("span");
     g.className = "group";
     g.textContent = group;

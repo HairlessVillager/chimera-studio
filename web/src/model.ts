@@ -110,7 +110,7 @@ export interface Lane {
   hi: number;
   /** decimals shown */
   digits: number;
-  group: "常用" | "发音器官";
+  group: "常规" | "发音器官";
   /**
    * The default value drawn as the blue line where it is a constant (the voice settings); lanes
    * whose default comes from the plan read it from the render instead.
@@ -126,14 +126,14 @@ function artic(id: (typeof ARTIC_KEYS)[number], label: string, hint: string, uni
 
 export const LANES: Lane[] = [
   {
-    id: "pitch", label: "音高偏移", hint: "0 是当前音符的音高，正值升高，负值降低", unit: "音分", lo: -200, hi: 200, digits: 0, group: "常用",
+    id: "pitch", label: "音高偏移", hint: "0 是当前音符的音高，正值升高，负值降低", unit: "音分", lo: -200, hi: 200, digits: 0, group: "常规",
   },
-  { id: "pressure", label: "气压", hint: "绝对肺压（cmH₂O）", unit: "cmH₂O", lo: 0, hi: 30, digits: 1, group: "常用", default: (v) => v.pressure },
-  { id: "tension", label: "张力", hint: "绝对张力（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", default: (v) => v.tension },
-  { id: "breathiness", label: "气声", hint: "绝对气声（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", default: (v) => v.breathiness },
-  { id: "brightness", label: "明亮度", hint: "绝对明亮度（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常用", default: (v) => v.brightness },
-  { id: "vibrato", label: "颤音幅度", hint: "绝对深度（音分），0 = 不颤", unit: "音分", lo: 0, hi: 150, digits: 0, group: "常用", default: () => 0 },
-  { id: "vibratoRate", label: "颤音频率", hint: "绝对速度（Hz）", unit: "Hz", lo: 1, hi: 12, digits: 1, group: "常用", default: (v) => v.vibratoRate },
+  { id: "pressure", label: "气压", hint: "绝对肺压（cmH₂O）", unit: "cmH₂O", lo: 0, hi: 30, digits: 1, group: "常规", default: (v) => v.pressure },
+  { id: "tension", label: "张力", hint: "绝对张力（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常规", default: (v) => v.tension },
+  { id: "breathiness", label: "气声", hint: "绝对气声（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常规", default: (v) => v.breathiness },
+  { id: "brightness", label: "明亮度", hint: "绝对明亮度（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常规", default: (v) => v.brightness },
+  { id: "vibrato", label: "颤音幅度", hint: "绝对深度（音分），0 = 不颤", unit: "音分", lo: 0, hi: 150, digits: 0, group: "常规", default: () => 0 },
+  { id: "vibratoRate", label: "颤音频率", hint: "绝对速度（Hz）", unit: "Hz", lo: 1, hi: 12, digits: 1, group: "常规", default: (v) => v.vibratoRate },
   artic("jaw", "开口（下巴）", "下巴的目标位置（大 = 张开）"),
   artic("lipAp", "唇开合", "唇开合的目标位置（大 = 张）"),
   artic("lipProt", "唇前突", "唇前突的目标位置（大 = 噘嘴）"),
