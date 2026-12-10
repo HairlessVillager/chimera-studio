@@ -290,7 +290,7 @@ function editorHint(): string {
     return `选中 ${editor.selected.size} 个音符 · ${actions}`;
   }
   if (hintArea === "roll") {
-    return "双击添加音符或改歌词 · 拖动音符移动、拖右缘改长度 · 拖空白处框选 · Shift+滚轮左右滚动、Ctrl+滚轮缩放 · 点击标尺定位播放";
+    return "双击空白处添加四分音符，第二下按住左右拖动可改长度 · 双击音符改歌词，拖动移动，拖右缘改长度 · 拖空白处框选 · Shift+滚轮左右滚动、Ctrl+滚轮缩放 · 点击标尺定位播放";
   }
   return "空格播放或停止 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做";
 }

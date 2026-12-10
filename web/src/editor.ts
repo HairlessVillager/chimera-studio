@@ -53,6 +53,7 @@ export type EditTool = "lyric" | "pitch";
 type Drag =
   | { kind: "move"; x0: number; y0: number; orig: Map<number, Note>; moved: boolean }
   | { kind: "resize"; x0: number; orig: Map<number, Note>; moved: boolean }
+  | { kind: "create"; x0: number; note: Note }
   | { kind: "box"; x0: number; y0: number; x1: number; y1: number }
   | {
       kind: "draw";
@@ -79,6 +80,7 @@ export class Editor {
   tool: EditTool = "lyric";
   selected = new Set<number>();
   private drag: Drag | null = null;
+  private createdOnPress = false;
   private dirty = true;
 
   constructor(
@@ -88,6 +90,13 @@ export class Editor {
     private lyric: HTMLInputElement,
   ) {
     roll.addEventListener("pointerdown", (e) => this.rollDown(e));
+    // mousedown carries the native click count before the second button release.
+    roll.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || e.detail !== 2 || this.drag?.kind !== "box") return;
+      const { x0, y0 } = this.drag;
+      this.drag = { kind: "create", x0, note: this.addNote(x0, y0) };
+      this.createdOnPress = true;
+    });
     lanes.addEventListener("pointerdown", (e) => this.laneDown(e));
     for (const c of [roll, lanes]) {
       c.addEventListener("pointermove", (e) => this.move(e, c));
@@ -182,6 +191,7 @@ export class Editor {
   // ------------------------------------------------------------ pointer: roll
 
   private rollDown(e: PointerEvent): void {
+    this.createdOnPress = false;
     this.lyricCommit(false);
     const { x, y } = this.local(e, this.roll);
     this.roll.setPointerCapture(e.pointerId);
@@ -249,6 +259,9 @@ export class Editor {
         notes[i].len = Math.max(this.snap || MIN_LEN, end - n.start);
       }
       d.moved = true;
+    } else if (d.kind === "create") {
+      const delta = this.snapBeat((x - d.x0) / this.pxPerBeat);
+      d.note.len = Math.max(this.snap || MIN_LEN, 1 + delta);
     } else if (d.kind === "box") {
       d.x1 = x;
       d.y1 = y;
@@ -264,7 +277,7 @@ export class Editor {
     if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
     if (!d) return;
     if ((d.kind === "move" || d.kind === "resize") && d.moved) this.host.commit();
-    if (d.kind === "draw") this.host.commit();
+    if (d.kind === "draw" || d.kind === "create") this.host.commit();
     if (d.kind === "box") {
       const [bx0, bx1] = [Math.min(d.x0, d.x1), Math.max(d.x0, d.x1)];
       const [by0, by1] = [Math.min(d.y0, d.y1), Math.max(d.y0, d.y1)];
@@ -284,13 +297,13 @@ export class Editor {
     if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
     const d = this.drag;
     this.drag = null;
-    if (d?.kind === "draw" || ((d?.kind === "move" || d?.kind === "resize") && d.moved)) this.host.commit();
+    if (d?.kind === "draw" || d?.kind === "create" || ((d?.kind === "move" || d?.kind === "resize") && d.moved)) this.host.commit();
     this.invalidate();
   }
 
   private dbl(e: MouseEvent): void {
     // the roll draws pitch in the pitch tool; adding notes is the lyric tool's job
-    if (this.tool !== "lyric") return;
+    if (this.tool !== "lyric" || this.createdOnPress) return;
     const { x, y } = this.local(e, this.roll);
     if (x < KEYS || y < RULER) return;
     const hit = this.noteAt(x, y);
@@ -298,13 +311,18 @@ export class Editor {
       this.editLyric(hit.i);
       return;
     }
+    this.addNote(x, y);
+    this.host.commit();
+  }
+
+  private addNote(x: number, y: number): Note {
     const start = Math.max(0, this.snap > 0 ? Math.floor(this.beatAt(x) / this.snap) * this.snap : this.beatAt(x));
-    const n: Note = { start, len: Math.max(this.snap, 1), midi: this.midiAt(y), lyric: "啊" };
+    const n: Note = { start, len: 1, midi: this.midiAt(y), lyric: "啊" };
     this.p.notes.push(n);
     this.selected = new Set([this.p.notes.length - 1]);
-    this.host.commit();
     this.host.selectionChanged();
     this.invalidate();
+    return n;
   }
 
   private wheel(e: WheelEvent): void {
