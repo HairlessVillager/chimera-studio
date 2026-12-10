@@ -13,7 +13,7 @@
       <label>BPM <input id="bpm" type="number" min="30" max="300" step="1" /></label>
       <label>拍号 <select id="meter"></select></label>
       <span class="sep"></span>
-      <button id="fill" title="把一段歌词按顺序填进音符（从选中的音符开始）">填词</button>
+      <button id="fill" title="填词（Ctrl+L）">填词</button>
       <button id="demo">示例</button>
       <button id="new">新建</button>
       <button id="open">打开</button>
@@ -47,8 +47,15 @@
     </main>
     <footer id="editor-hint">空格播放或停止 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做</footer>
     <dialog id="fill-dialog">
-      <p>输入歌词，按顺序一字一个音符填入（从选中的音符开始；没选就从头开始）。<br />汉字逐字填；带声调数字的拼音（如 <code>hang2</code>）算一个；<code>-</code> 表示延长上一个字的元音。</p>
-      <textarea id="fill-text" rows="5" placeholder="长亭外，古道边，芳草碧连天"></textarea>
+      <p>从时间最早的选中音符开始填词。没有选中音符时，从第一个音符开始。<code>-</code> 表示延长上一个字的元音。</p>
+      <label>分割方式
+        <select id="fill-mode">
+          <option value="auto">自动（汉字逐字，拼音整词）</option>
+          <option value="space">按空格分割</option>
+          <option value="character">按字符分割</option>
+        </select>
+      </label>
+      <textarea id="fill-text" aria-label="歌词" autofocus rows="5" placeholder="长亭外，古道边，芳草碧连天"></textarea>
       <div class="buttons"><button id="fill-cancel">取消</button><button id="fill-ok" class="primary">填入</button></div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>

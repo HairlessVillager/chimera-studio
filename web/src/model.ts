@@ -174,7 +174,9 @@ export const hzToMidi = (f: number) => 69 + 12 * Math.log2(f / 440);
 
 /** Lyrics text → one entry per note: Han characters one by one; Latin words (pinyin, with an
  * optional tone number) whole; "-" (continue the vowel) as is; punctuation and spaces dropped. */
-export function splitLyrics(text: string): string[] {
+export function splitLyrics(text: string, mode: "auto" | "space" | "character" = "auto"): string[] {
+  if (mode === "space") return text.match(/\S+/gu) ?? [];
+  if (mode === "character") return text.normalize("NFC").match(/[\p{L}\p{N}]\p{M}*|[-~～ー+]/gu) ?? [];
   const out: string[] = [];
   for (const m of text.matchAll(/[\u3400-\u9fff\uf900-\ufaff]|[A-Za-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜüÜ]+[1-5]?|[-~～ー+]/g)) out.push(m[0]);
   return out;

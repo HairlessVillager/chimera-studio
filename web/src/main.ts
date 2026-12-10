@@ -250,23 +250,25 @@ function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// fill lyrics: one character (or pinyin word, or "-") per note, from the first selected note on
-$("fill").onclick = () => {
-  const dlg = $<HTMLDialogElement>("fill-dialog");
-  $<HTMLTextAreaElement>("fill-text").value = "";
-  dlg.showModal();
-};
+const fillDialog = $<HTMLDialogElement>("fill-dialog");
+const fillText = $<HTMLTextAreaElement>("fill-text");
+function openFillDialog(): void {
+  fillText.value = "";
+  fillDialog.showModal();
+}
+$("fill").onclick = openFillDialog;
 $("fill-ok").onclick = () => {
-  const words = splitLyrics($<HTMLTextAreaElement>("fill-text").value);
+  const mode = $<HTMLSelectElement>("fill-mode").value;
+  const words = splitLyrics(fillText.value, mode === "space" || mode === "character" ? mode : "auto");
   const order = project.notes.map((n, i) => ({ n, i })).sort((a, b) => a.n.start - b.n.start);
   const first = editor.selected.size ? order.findIndex((o) => editor.selected.has(o.i)) : 0;
   order.slice(Math.max(0, first)).forEach((o, k) => {
     if (k < words.length) o.n.lyric = words[k];
   });
-  $<HTMLDialogElement>("fill-dialog").close();
+  fillDialog.close();
   commit();
 };
-$("fill-cancel").onclick = () => $<HTMLDialogElement>("fill-dialog").close();
+$("fill-cancel").onclick = () => fillDialog.close();
 
 // ------------------------------------------------------------ status
 
@@ -333,9 +335,15 @@ renderer.onChange = () => {
 // ------------------------------------------------------------ keys
 
 window.addEventListener("keydown", (e) => {
+  if (fillDialog.open) return;
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l") {
+    e.preventDefault();
+    openFillDialog();
+    return;
+  }
   const t = e.target as HTMLElement;
   if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
-  const mod = e.ctrlKey || e.metaKey;
   if (e.key === " ") {
     e.preventDefault();
     toggle();

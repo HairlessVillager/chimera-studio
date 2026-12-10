@@ -50,4 +50,6 @@ test("the lexicon reads whether or not the host already gunzipped it", async () 
 
 test("lyrics split one per note", () => {
   expect(splitLyrics("晚风，吹过 hang2 - 河")).toEqual(["晚", "风", "吹", "过", "hang2", "-", "河"]);
+  expect(splitLyrics("  长亭　wai4\n-  ", "space")).toEqual(["长亭", "wai4", "-"]);
+  expect(splitLyrics("𠮷，AB -", "character")).toEqual(["𠮷", "A", "B", "-"]);
 });
