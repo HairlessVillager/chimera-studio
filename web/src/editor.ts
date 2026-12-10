@@ -341,6 +341,8 @@ export class Editor {
           if (x1 >= bx0 && x0 <= bx1 && y0 + this.rowH >= by0 && y0 <= by1) this.selected.add(i);
         });
         this.host.selectionChanged();
+      } else if (e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        this.host.setPlayhead(Math.max(0, this.beatToSec(this.beatAt(d.x0))));
       }
     }
     this.invalidate();
