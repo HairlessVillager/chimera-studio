@@ -53,7 +53,7 @@ export type EditTool = "lyric" | "pitch";
 type Drag =
   | { kind: "move"; x0: number; y0: number; orig: Map<number, Note>; moved: boolean }
   | { kind: "resize"; x0: number; orig: Map<number, Note>; moved: boolean }
-  | { kind: "create"; x0: number; note: Note }
+  | { kind: "create"; lastX: number; note: Note }
   | { kind: "box"; x0: number; y0: number; x1: number; y1: number }
   | {
       kind: "draw";
@@ -94,7 +94,7 @@ export class Editor {
     roll.addEventListener("mousedown", (e) => {
       if (e.button !== 0 || e.detail !== 2 || this.drag?.kind !== "box") return;
       const { x0, y0 } = this.drag;
-      this.drag = { kind: "create", x0, note: this.addNote(x0, y0) };
+      this.drag = { kind: "create", lastX: x0, note: this.addNote(x0, y0) };
       this.createdOnPress = true;
     });
     lanes.addEventListener("pointerdown", (e) => this.laneDown(e));
@@ -260,8 +260,10 @@ export class Editor {
       }
       d.moved = true;
     } else if (d.kind === "create") {
-      const delta = this.snapBeat((x - d.x0) / this.pxPerBeat);
-      d.note.len = Math.max(this.snap || MIN_LEN, 1 + delta);
+      if (x !== d.lastX) {
+        d.note.len = Math.max(MIN_LEN, this.beatAt(x) - d.note.start);
+        d.lastX = x;
+      }
     } else if (d.kind === "box") {
       d.x1 = x;
       d.y1 = y;
