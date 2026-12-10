@@ -33,8 +33,8 @@ export function drawSegment(pts: CurvePoint[], from: number, to: number, value: 
   insert(pts, to, value);
 }
 
-/** Remove the swept pitch range, retaining the two sides as independent strokes. */
-export function cutPitchStrokes(strokes: CurvePoint[][], lo: number, hi: number, active?: CurvePoint[]): void {
+/** Remove the swept range, retaining the two sides as independent strokes. */
+export function cutStrokes(strokes: CurvePoint[][], lo: number, hi: number, active?: CurvePoint[]): void {
   for (let i = strokes.length - 1; i >= 0; i--) {
     const pts = strokes[i];
     if (pts === active || !pts.length || pts[0][0] > hi || pts[pts.length - 1][0] < lo) continue;

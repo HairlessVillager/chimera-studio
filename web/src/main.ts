@@ -45,9 +45,8 @@ const editor = new Editor(
 
 /** Normalise what the UI may leave untidy (curve points in order, numbers sane). */
 function tidy(p: Project): void {
-  for (const [k, pts] of Object.entries(p.curves)) {
-    prune(pts);
-    if (!pts.length) delete p.curves[k];
+  for (const strokes of Object.values(p.laneStrokes ?? {})) {
+    for (const points of strokes) prune(points);
   }
 }
 
@@ -100,7 +99,10 @@ function load(p: SavedProject, record = true): void {
   if (loudness?.length && !curves.pressure?.length) {
     curves.pressure = loudness.map(([beat, percent]) => [beat, next.voice.pressure * percent / 100]);
   }
-  next.curves = curves;
+  for (const [id, points] of Object.entries(curves)) {
+    if (points.length) ((next.laneStrokes ??= {})[id] ??= []).push(points);
+  }
+  next.curves = {};
   if (record && saved) undo.push(saved);
   project = next;
   saved = JSON.stringify(project);

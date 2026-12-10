@@ -65,6 +65,8 @@ pub struct Project {
     pub curves: BTreeMap<String, Vec<[f64; 2]>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pitch_strokes: Vec<Vec<[f64; 2]>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lane_strokes: BTreeMap<String, Vec<Vec<[f64; 2]>>>,
     /// output sample rate (Hz)
     #[serde(default = "default_fs")]
     pub fs: f64,
@@ -112,13 +114,15 @@ pub struct Analysis {
 pub fn analyze(p: &Project, lex: &MandarinLexicon) -> Analysis {
     let spb = 60.0 / p.bpm.max(1.0);
     let mut warnings = Vec::new();
-    for id in p.curves.keys() {
+    for id in p.curves.keys().chain(p.lane_strokes.keys()) {
         if !known(id) {
             warnings.push(format!("unknown curve lane '{id}' ignored"));
         }
     }
     let curves: BTreeMap<&str, Curve> = p.curves.iter().filter(|(k, _)| known(k)).map(|(k, v)| (k.as_str(), Curve::new(v))).filter(|(_, c)| !c.is_empty()).collect();
 
+    let lane_strokes: Vec<_> = p.lane_strokes.iter().filter(|(id, _)| known(id))
+        .flat_map(|(id, strokes)| strokes.iter().map(move |pts| (id, Curve::new(pts)))).collect();
     let pitch_strokes: Vec<_> = p.pitch_strokes.iter().map(|points| Curve::new(points)).collect();
 
     // sounding notes in time order, each cut where the next begins (one voice sings one note)
@@ -171,20 +175,24 @@ pub fn analyze(p: &Project, lex: &MandarinLexicon) -> Analysis {
         // (the plan may run a little past the last beat: its release, a held nasal)
         let lo = start / spb;
         let hi = (to + TAIL + 0.5) / spb;
-        let mut pc = BTreeMap::new();
-        for (id, c) in &curves {
-            if let Some(pts) = c.clip(lo, hi) {
-                pc.insert(id.to_string(), pts.iter().map(|p| [p[0] * spb - start, p[1]]).collect());
+        let phrase_points = |stroke: &Curve| -> Option<Vec<[f64; 2]>> {
+            let pts = stroke.clip(lo, hi)?;
+            Some(pts.iter().map(|p| [p[0] * spb - start, p[1]]).collect())
+        };
+        let pc = curves.iter().filter_map(|(id, c)| phrase_points(c).map(|pts| (id.to_string(), pts))).collect();
+        let mut phrase_lanes = BTreeMap::<String, Vec<_>>::new();
+        for (id, stroke) in &lane_strokes {
+            if let Some(pts) = phrase_points(stroke) {
+                phrase_lanes.entry((*id).clone()).or_default().push(pts);
             }
         }
-        let phrase_pitch = pitch_strokes.iter().filter_map(|stroke| stroke.clip(lo, hi))
-            .map(|pts| pts.iter().map(|p| [p[0] * spb - start, p[1]]).collect()).collect();
+        let phrase_pitch = pitch_strokes.iter().filter_map(phrase_points).collect();
         phrases.push(PhraseJob {
             notes: idx,
             start,
             from,
             to,
-            request: RenderRequest { fs: p.fs, body: p.body, bpm: p.bpm, voice: p.voice, notes, curves: pc, pitch_strokes: phrase_pitch },
+            request: RenderRequest { fs: p.fs, body: p.body, bpm: p.bpm, voice: p.voice, notes, curves: pc, pitch_strokes: phrase_pitch, lane_strokes: phrase_lanes },
         });
         a = b + 1;
     }

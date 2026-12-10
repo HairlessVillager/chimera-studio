@@ -5,7 +5,7 @@
  * Curves store absolute values. The pitch lane displays them in cents from the current note.
  */
 import { METERS, ARTIC_KEYS, lane, midiName, hzToMidi, type Analysis, type Lane, type Note, type Project, type Rendered } from "./model.ts";
-import { cutPitchStrokes, drawSegment, insert, removeBetween, removeNear, valueAt as curveValueAt, type CurvePoint } from "./curve.ts";
+import { cutStrokes, drawSegment, valueAt as curveValueAt, type CurvePoint } from "./curve.ts";
 
 export interface EditorHost {
   project(): Project;
@@ -511,30 +511,27 @@ export class Editor {
     this.startDraw(e, this.lane, "lane", x, y);
   }
 
+  private editStrokes(id: string): CurvePoint[][] {
+    if (id === "pitch") return this.p.pitchStrokes ??= [];
+    return (this.p.laneStrokes ??= {})[id] ??= [];
+  }
+
   /** Begin a stroke on lane `id`: write the value under the pointer, or erase the points under it. */
   private startDraw(e: PointerEvent, id: string, space: "lane" | "roll", x: number, y: number): void {
     const erase = e.button === 2 || e.altKey;
     const b = this.beatAt(x);
     let stroke: CurvePoint[] | undefined;
-    if (id === "pitch") {
-      const strokes = this.p.pitchStrokes ??= [];
-      if (erase) {
-        const radius = 4 / this.pxPerBeat;
-        cutPitchStrokes(strokes, b - radius, b + radius);
-      } else {
-        const v = this.valueAt(id, space, b, y);
-        if (Number.isFinite(v)) {
-          cutPitchStrokes(strokes, b, b);
-          stroke = [[b, v]];
-          strokes.push(stroke);
-        }
-      }
-    } else if (erase) {
-      const pts = this.p.curves[id];
-      if (pts) removeNear(pts, b, 4 / this.pxPerBeat);
+    const strokes = this.editStrokes(id);
+    if (erase) {
+      const radius = 4 / this.pxPerBeat;
+      cutStrokes(strokes, b - radius, b + radius);
     } else {
       const v = this.valueAt(id, space, b, y);
-      if (Number.isFinite(v)) insert((this.p.curves[id] ??= []), b, v);
+      if (Number.isFinite(v)) {
+        cutStrokes(strokes, b, b);
+        stroke = [[b, v]];
+        strokes.push(stroke);
+      }
     }
     this.drag = { kind: "draw", lane: id, space, erase, stroke, lastBeat: b, lastY: y };
     this.invalidate();
@@ -544,27 +541,19 @@ export class Editor {
   private drawTo(x: number, y: number, d: Extract<Drag, { kind: "draw" }>): void {
     const b = this.beatAt(x);
     if (Math.abs(b - d.lastBeat) * this.pxPerBeat < 1.5) return;
-    if (d.lane === "pitch") {
-      const strokes = this.p.pitchStrokes ??= [];
-      const lo = Math.min(b, d.lastBeat), hi = Math.max(b, d.lastBeat);
-      if (d.erase) cutPitchStrokes(strokes, lo, hi);
-      else {
-        const v = this.valueAt(d.lane, d.space, b, y);
-        if (Number.isFinite(v)) {
-          if (!d.stroke) {
-            d.stroke = [];
-            strokes.push(d.stroke);
-          }
-          cutPitchStrokes(strokes, lo, hi, d.stroke);
-          drawSegment(d.stroke, d.lastBeat, b, v);
-        }
-      }
-    } else if (d.erase) {
-      const pts = this.p.curves[d.lane];
-      if (pts) removeBetween(pts, Math.min(b, d.lastBeat), Math.max(b, d.lastBeat));
-    } else {
+    const strokes = this.editStrokes(d.lane);
+    const lo = Math.min(b, d.lastBeat), hi = Math.max(b, d.lastBeat);
+    if (d.erase) cutStrokes(strokes, lo, hi);
+    else {
       const v = this.valueAt(d.lane, d.space, b, y);
-      if (Number.isFinite(v)) drawSegment((this.p.curves[d.lane] ??= []), d.lastBeat, b, v);
+      if (Number.isFinite(v)) {
+        if (!d.stroke) {
+          d.stroke = [];
+          strokes.push(d.stroke);
+        }
+        cutStrokes(strokes, lo, hi, d.stroke);
+        drawSegment(d.stroke, d.lastBeat, b, v);
+      }
     }
     d.lastBeat = b;
     d.lastY = y;
@@ -876,7 +865,7 @@ export class Editor {
     }
     this.drawLaneDefault(g, l, s, w);
     // The pitch lane projects the stored MIDI curve onto each note's offset scale.
-    const strokes = l.id === "pitch" ? p.pitchStrokes ?? [] : [p.curves[l.id]];
+    const strokes = l.id === "pitch" ? p.pitchStrokes ?? [] : p.laneStrokes?.[l.id] ?? [];
     for (const pts of strokes) {
       if (!pts?.length) continue;
       g.strokeStyle = C.edit;

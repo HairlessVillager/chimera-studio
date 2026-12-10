@@ -56,6 +56,13 @@ const during = (await status()) ?? "";
 if (!/渲染中 3\/4/.test(during)) await fail(`a stroke over line 1 should re-render it alone: "${during}"`);
 const second = await waitRendered("after a stroke");
 console.log(`stroke on line 1: "${during}" → ${second!.s} in ${second!.secs.toFixed(1)} s`);
+// Lift the pen, then draw backwards in the same parameter lane.
+await page.mouse.move(bx(8), box.y + box.height * 0.7);
+await page.mouse.down();
+await page.mouse.move(bx(7), box.y + box.height * 0.65);
+await page.mouse.up();
+const jaw = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).laneStrokes.jaw as [number, number][][]);
+if (jaw.length !== 2 || jaw[0].at(-1)![0] >= jaw[1][0][0]) await fail("parameter strokes joined across a gap");
 
 // a new note in the empty space to the right of the first line joins it
 await page.mouse.dblclick(roll.x + KEYS + 14.5 * PX, roll.y + RULER + 8 * ROW + ROW / 2);

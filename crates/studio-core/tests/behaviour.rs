@@ -119,6 +119,32 @@ fn the_legacy_loudness_lane_matches_its_absolute_pressure() {
 }
 
 #[test]
+fn separated_parameter_strokes_only_apply_where_drawn() {
+    let lanes = serde_json::json!({
+        "pressure": [[[0.0, 4.5], [0.7, 4.5]], [[2.5, 6.0], [4.0, 6.0]]],
+        "jaw": [[[0.0, 1.5], [0.7, 1.5]], [[2.5, 0.6], [4.0, 0.6]]]
+    });
+    let mut p = project(serde_json::json!({}));
+    p.lane_strokes = serde_json::from_value(lanes).unwrap();
+    let request = &analyze(&p, &common::lexicon()).phrases[0].request;
+    let actual = render(request);
+    // Compare both strokes and the gap against single-stroke reference renders.
+    for (time, curves) in [
+        (0.85, serde_json::json!({"pressure": [[0,4.5],[4,4.5]], "jaw": [[0,1.5],[4,1.5]]})),
+        (1.55, serde_json::json!({})),
+        (2.95, serde_json::json!({"pressure": [[0,6],[4,6]], "jaw": [[0,0.6],[4,0.6]]})),
+    ] {
+        let (_, reference) = one_phrase(curves);
+        let frame = (time * actual.rate) as usize;
+        let window = frame - 4..frame + 4;
+        let jaw = ArticKey::Jaw.index();
+        assert!((actual.artic[jaw][frame] - reference.artic[jaw][frame]).abs() < 0.05);
+        let ratio = mean(&actual.level[window.clone()]) / mean(&reference.level[window]);
+        assert!((0.85..1.15).contains(&ratio), "relative level at {time}s: {ratio}");
+    }
+}
+
+#[test]
 fn an_articulator_lane_sets_an_absolute_target() {
     let (_, base) = one_phrase(serde_json::json!({}));
     let (_, open) = one_phrase(serde_json::json!({"jaw": [[0, 1.5], [4, 1.5]]}));

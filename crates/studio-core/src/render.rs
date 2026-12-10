@@ -57,6 +57,8 @@ pub struct RenderRequest {
     pub curves: BTreeMap<String, Vec<[f64; 2]>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pitch_strokes: Vec<Vec<[f64; 2]>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lane_strokes: BTreeMap<String, Vec<Vec<[f64; 2]>>>,
 }
 
 /// A rendered phrase: its audio, and what the voice did, frame by frame.
@@ -125,8 +127,8 @@ fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
 /// drawn value by the curve's weight. This is what the override gestures command.
 fn lane_target(score: &GestureScore, curves: &[(ArticKey, Curve)], k: ArticKey, t: f64, base: &[f64; N_ARTIC]) -> f64 {
     let plan = plan_target(score, k, t, base[k.index()]);
-    let v = match curves.iter().find(|(c, _)| *c == k) {
-        Some((_, c)) => plan + c.weight(t, FADE) * (c.value(t) - plan),
+    let v = match active_stroke(curves, k, t) {
+        Some((value, weight)) => plan + weight * (value - plan),
         None => plan,
     };
     let spec = artic_spec(k);
@@ -230,10 +232,17 @@ fn without_vibrato(gestures: &[Gesture]) -> Vec<Gesture> {
         .collect()
 }
 
+/// Prefer the stroke covering the render time to the fading endpoint of a neighbouring stroke.
+fn active_stroke<K: PartialEq>(lanes: &[(K, Curve)], key: K, t: f64) -> Option<(f64, f64)> {
+    lanes.iter().filter(|(id, _)| *id == key)
+        .map(|(_, c)| (c, c.weight(t, FADE))).filter(|(_, w)| *w > 0.0)
+        .max_by(|a, b| a.1.total_cmp(&b.1)).map(|(c, w)| (c.value(t), w))
+}
+
 /// The source settings at `t`: the voice's own, blended toward each lane's absolute value where it
 /// is drawn. A curve that ends blends back into the voice's setting instead of jumping.
 fn source_at(v: &VoiceSettings, lanes: &[(&'static str, Curve)], t: f64) -> SourcePatch {
-    let at = |id: &str| lanes.iter().find(|(k, _)| *k == id).map(|(_, c)| (c.value(t), c.weight(t, FADE)));
+    let at = |id: &str| active_stroke(lanes, id, t);
     let blend = |x: f64, w: f64, default: f64| default + w * (x - default);
     let pressure = if let Some((x, w)) = at(params::PRESSURE) {
         blend(x, w, v.pressure).max(0.0)
@@ -289,7 +298,8 @@ pub fn render(req: &RenderRequest) -> Rendered {
     let mut source_lanes: Vec<(&'static str, Curve)> = Vec::new();
     let mut artic_lanes: Vec<(ArticKey, Curve)> = Vec::new();
     let mut pitch: Vec<_> = req.pitch_strokes.iter().map(|pts| Curve::new(pts)).collect();
-    for (id, pts) in &req.curves {
+    let strokes = req.lane_strokes.iter().flat_map(|(id, strokes)| strokes.iter().map(move |pts| (id, pts)));
+    for (id, pts) in req.curves.iter().chain(strokes) {
         let c = Curve::new(pts);
         if c.is_empty() {
             continue;
