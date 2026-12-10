@@ -101,7 +101,7 @@ function load(p: SavedProject, record = true): void {
   if (record && saved) undo.push(saved);
   project = next;
   saved = JSON.stringify(project);
-  editor.selected.clear();
+  editor.clearSelection();
   editor.fitPitch();
   changed();
 }
@@ -362,7 +362,7 @@ window.addEventListener("keydown", (e) => {
   } else if (e.key === "Delete" || e.key === "Backspace") {
     if (!editor.selected.size) return;
     project.notes = project.notes.filter((_, i) => !editor.selected.has(i));
-    editor.selected.clear();
+    editor.clearSelection();
     commit();
   } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && editor.selected.size) {
     e.preventDefault();

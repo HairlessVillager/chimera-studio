@@ -78,6 +78,7 @@ export class Editor {
   /** lyrics: the roll moves and resizes notes; pitch: the roll draws the pitch curve */
   tool: EditTool = "lyric";
   selected = new Set<number>();
+  private selectionAnchor = -1;
   private drag: Drag | null = null;
   private createdOnPress = false;
   private dirty = true;
@@ -189,6 +190,26 @@ export class Editor {
 
   // ------------------------------------------------------------ pointer: roll
 
+  private notesInTimeOrder(): number[] {
+    const notes = this.p.notes;
+    return notes.map((_, i) => i).sort((a, b) => notes[a].start - notes[b].start);
+  }
+
+  clearSelection(): void {
+    this.selected.clear();
+    this.selectionAnchor = -1;
+  }
+
+  private selectRange(target: number): void {
+    const order = this.notesInTimeOrder();
+    if (!this.selected.has(this.selectionAnchor)) {
+      this.selectionAnchor = order.find(i => this.selected.has(i)) ?? target;
+    }
+    const from = order.indexOf(this.selectionAnchor);
+    const to = order.indexOf(target);
+    this.selected = new Set(order.slice(Math.min(from, to), Math.max(from, to) + 1));
+  }
+
   private rollDown(e: PointerEvent): void {
     this.createdOnPress = false;
     this.lyricCommit(false);
@@ -210,16 +231,22 @@ export class Editor {
     }
     const hit = this.noteAt(x, y);
     if (hit) {
-      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      if (e.shiftKey) {
+        this.selectRange(hit.i);
+      } else if (e.ctrlKey || e.metaKey) {
         if (this.selected.has(hit.i)) this.selected.delete(hit.i);
-        else this.selected.add(hit.i);
-      } else if (!this.selected.has(hit.i)) {
-        this.selected = new Set([hit.i]);
+        else {
+          this.selected.add(hit.i);
+          this.selectionAnchor = hit.i;
+        }
+      } else {
+        if (!this.selected.has(hit.i)) this.selected = new Set([hit.i]);
+        this.selectionAnchor = hit.i;
       }
       const orig = new Map([...this.selected].map((i) => [i, { ...this.p.notes[i] }]));
       this.drag = hit.edge ? { kind: "resize", x0: x, orig, moved: false } : { kind: "move", x0: x, y0: y, orig, moved: false };
     } else {
-      if (!e.shiftKey) this.selected.clear();
+      if (!e.shiftKey) this.clearSelection();
       this.drag = { kind: "box", x0: x, y0: y, x1: x, y1: y };
     }
     this.host.selectionChanged();
@@ -305,7 +332,7 @@ export class Editor {
 
   private dbl(e: MouseEvent): void {
     // the roll draws pitch in the pitch tool; adding notes is the lyric tool's job
-    if (this.tool !== "lyric" || this.createdOnPress) return;
+    if (this.tool !== "lyric" || this.createdOnPress || e.shiftKey) return;
     const { x, y } = this.local(e, this.roll);
     if (x < KEYS || y < RULER) return;
     const hit = this.noteAt(x, y);
@@ -321,6 +348,7 @@ export class Editor {
     const start = Math.max(0, Math.floor(this.beatAt(x) / SNAP) * SNAP);
     const n: Note = { start, len: 1, midi: this.midiAt(y), lyric: "啊" };
     this.p.notes.push(n);
+    this.selectionAnchor = this.p.notes.length - 1;
     this.selected = new Set([this.p.notes.length - 1]);
     this.host.selectionChanged();
     this.invalidate();
@@ -351,6 +379,7 @@ export class Editor {
     const n = this.p.notes[i];
     if (!n) return;
     this.editing = i;
+    this.selectionAnchor = i;
     this.selected = new Set([i]);
     this.host.selectionChanged();
     const left = Math.max(KEYS, this.x(n.start));
@@ -375,9 +404,9 @@ export class Editor {
     }
     if (next) {
       // the next note in time
-      const order = this.p.notes.map((m, k) => ({ m, k })).sort((a, b) => a.m.start - b.m.start);
-      const at = order.findIndex((o) => o.k === i);
-      if (at >= 0 && at + 1 < order.length) this.editLyric(order[at + 1].k);
+      const order = this.notesInTimeOrder();
+      const at = order.indexOf(i);
+      if (at >= 0 && at + 1 < order.length) this.editLyric(order[at + 1]);
     }
     this.invalidate();
   }
