@@ -17,6 +17,7 @@ const undo: string[] = [];
 const redo: string[] = [];
 let saved = "";
 let playhead = 0;
+let playbackRequested = false;
 let hintArea: "roll" | "lane" | null = null;
 
 const renderer = new Renderer();
@@ -69,6 +70,7 @@ function changed(): void {
     console.error("saving the project locally failed:", err);
   }
   renderer.update(project);
+  if (player.playing) playbackRequested = true;
   syncControls();
   editor.invalidate();
 }
@@ -120,23 +122,27 @@ function step(from: string[], to: string[]): void {
 // ------------------------------------------------------------ playback
 
 function play(): void {
+  playbackRequested = !renderer.playbackReady;
+  if (playbackRequested) return;
   const { samples, origin } = renderer.mix(FS);
   player.play(samples, origin, playhead);
 }
 
 function stop(): void {
+  playbackRequested = false;
   if (player.playing) playhead = player.position();
   player.stop();
   editor.invalidate();
 }
 
 player.onEnded = () => {
+  playbackRequested = false;
   playhead = 0;
   editor.invalidate();
 };
 
 function toggle(): void {
-  if (player.playing) stop();
+  if (player.playing || playbackRequested) stop();
   else play();
 }
 
@@ -339,6 +345,11 @@ $("lyric").addEventListener("focus", updateEditorHint);
 $("lyric").addEventListener("blur", updateEditorHint);
 
 renderer.onChange = () => {
+  if (renderer.error) playbackRequested = false;
+  if (playbackRequested && renderer.playbackReady) {
+    if (player.playing) playhead = player.position();
+    play();
+  }
   const { done, total } = renderer.progress();
   $("status").textContent = total ? (done < total ? `渲染中 ${done}/${total} 句（${renderer.threads} 线程）` : `已渲染 ${total} 句`) : "没有音符";
   syncControls();

@@ -33,6 +33,7 @@ export class Renderer {
   private idle: Worker[] = [];
   private nextId = 1;
   private analysisId = 0;
+  private analyzing = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   error = "";
   /** called whenever the analysis or a phrase's render changes */
@@ -40,7 +41,7 @@ export class Renderer {
 
   async init(base: string): Promise<void> {
     const [wasm, lexicon] = await Promise.all([
-      WebAssembly.compileStreaming(fetch(`${base}gen/studio.wasm`)),
+      WebAssembly.compileStreaming(fetch(`${base}gen/studio.wasm`, { cache: "no-cache" })),
       fetch(`${base}gen/mandarin.txt.gz`).then((r) => {
         if (!r.ok) throw new Error(`mandarin.txt.gz: ${r.status}`);
         return r.arrayBuffer();
@@ -71,11 +72,16 @@ export class Renderer {
   /** The project changed: analyse it (debounced) and render what changed. */
   update(p: Project, delay = 120): void {
     if (this.timer) clearTimeout(this.timer);
+    this.analyzing = true;
+    this.analysisId = this.nextId++;
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.analysisId = this.nextId++;
       this.analyst.postMessage({ type: "analyze", id: this.analysisId, project: p } satisfies ToWorker);
     }, delay);
+  }
+
+  get playbackReady(): boolean {
+    return !this.analyzing && !this.error && this.keys.every(k => this.cache.has(k));
   }
 
   phrase(i: number): Rendered | undefined {
@@ -93,12 +99,14 @@ export class Renderer {
   }
 
   private fromAnalyst(m: FromWorker): void {
+    if (!("id" in m) || m.id !== this.analysisId) return;
     if (m.type === "error") {
       this.error = m.message;
       this.onChange();
       return;
     }
-    if (m.type !== "analysis" || m.id !== this.analysisId) return;
+    if (m.type !== "analysis") return;
+    this.analyzing = false;
     this.error = "";
     const old = this.analysis;
     const oldShown = this.shown;

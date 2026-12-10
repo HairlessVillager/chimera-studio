@@ -134,6 +134,52 @@ await page.keyboard.press("Space");
 if (!(await audio.jsonValue()).stopped) await fail("Space didn't stop playback");
 
 await page.screenshot({ path: shot });
+
+// Play immediately after drawing +200 cents on a sustained C4. Measure the buffer actually
+// sent to Web Audio: a stale mix would still sing C4, even with the correct curve on screen.
+await page.evaluate(() => {
+  const key = "chimera-studio:project";
+  const p = JSON.parse(localStorage.getItem(key)!);
+  Object.assign(p, { bpm: 60, notes: [{ start: 0, len: 3, midi: 60, lyric: "啊" }], curves: {}, pitchStrokes: [] });
+  localStorage.setItem(key, JSON.stringify(p));
+});
+await page.reload();
+await waitRendered("sustained C4");
+await page.click('#lanes button[data-lane="pitch"]');
+const played = await page.evaluateHandle(() => {
+  const measurement = { hz: 0 };
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+    start.apply(this, args);
+    const buffer = this.buffer!;
+    const samples = buffer.getChannelData(0);
+    const at = Math.floor(buffer.sampleRate * 1.5);
+    let best = -Infinity;
+    for (let lag = Math.floor(buffer.sampleRate / 330); lag <= buffer.sampleRate / 240; lag++) {
+      let dot = 0, energy = 0;
+      for (let i = at; i < at + 2048; i++) {
+        dot += samples[i] * samples[i + lag];
+        energy += samples[i + lag] ** 2;
+      }
+      const score = dot / Math.sqrt(energy);
+      if (score > best) {
+        best = score;
+        measurement.hz = buffer.sampleRate / lag;
+      }
+    }
+  };
+  return measurement;
+});
+const pitchBox = (await lane.boundingBox())!;
+await page.mouse.move(pitchBox.x + KEYS + PX * 0.25, pitchBox.y + 10);
+await page.mouse.down();
+await page.mouse.move(pitchBox.x + KEYS + PX * 2.75, pitchBox.y + 10, { steps: 5 });
+await page.mouse.up();
+await page.keyboard.press("Space");
+await page.waitForFunction(m => m.hz > 0, played);
+const { hz } = await played.jsonValue();
+if (Math.abs(hz - 293.66) > 5) await fail(`+200 cents on C4 played ${hz} Hz; expected D4`);
+console.log(`pitch lane +200 cents: playback measured ${hz.toFixed(1)} Hz`);
 if (errors.length) await fail(`console errors`);
 console.log(`ok, screenshot ${shot}`);
 await browser.close();
