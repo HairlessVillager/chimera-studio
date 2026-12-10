@@ -252,20 +252,32 @@ function download(blob: Blob, name: string): void {
 
 const fillDialog = $<HTMLDialogElement>("fill-dialog");
 const fillText = $<HTMLTextAreaElement>("fill-text");
+const fillMode = $<HTMLSelectElement>("fill-mode");
+let initialFillMode: string;
+
+function notesInFillOrder() {
+  return project.notes.map((n, i) => ({ n, i })).sort((a, b) => a.n.start - b.n.start);
+}
+
 function openFillDialog(): void {
-  fillText.value = "";
   fillDialog.showModal();
+  const selected = notesInFillOrder().filter(({ i }) => editor.selected.has(i));
+  fillText.defaultValue = selected.map(({ n }) => n.lyric).join(" ");
+  fillText.value = fillText.defaultValue;
+  fillText.select();
+  initialFillMode = fillMode.value;
 }
 $("fill").onclick = openFillDialog;
 $("fill-ok").onclick = () => {
-  const mode = $<HTMLSelectElement>("fill-mode").value;
+  const mode = fillMode.value;
+  fillDialog.close();
+  if (fillText.value === fillText.defaultValue && mode === initialFillMode) return;
   const words = splitLyrics(fillText.value, mode === "space" || mode === "character" ? mode : "auto");
-  const order = project.notes.map((n, i) => ({ n, i })).sort((a, b) => a.n.start - b.n.start);
+  const order = notesInFillOrder();
   const first = editor.selected.size ? order.findIndex((o) => editor.selected.has(o.i)) : 0;
   order.slice(Math.max(0, first)).forEach((o, k) => {
     if (k < words.length) o.n.lyric = words[k];
   });
-  fillDialog.close();
   commit();
 };
 $("fill-cancel").onclick = () => fillDialog.close();
