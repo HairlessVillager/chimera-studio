@@ -39,7 +39,7 @@ const C = {
   noteUnread: "#c0574f",
   phrase: "rgba(120,140,255,0.06)",
   pending: "rgba(255,200,80,0.10)",
-  f0: "#facc15",
+  f0: "#e3efff",
   /** the default line (no curve) */
   ref: "rgba(125,165,235,0.7)",
   /** the drawn curve */
