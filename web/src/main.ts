@@ -390,16 +390,7 @@ window.addEventListener("keydown", (e) => {
     commit();
   } else if (mod && e.shiftKey && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && editor.selected.size) {
     e.preventDefault();
-    const order = notesInFillOrder();
-    // Move the leading edge first so adjacent selected lyrics survive the shift.
-    if (e.key === "ArrowRight") order.reverse();
-    order.forEach(({ n, i }, index) => {
-      if (!editor.selected.has(i)) return;
-      const destination = order[index - 1];
-      if (destination) destination.n.lyric = n.lyric;
-      n.lyric = "-";
-    });
-    commit();
+    editor.shiftSelectedLyrics(e.key === "ArrowRight" ? 1 : -1);
   } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && editor.selected.size) {
     e.preventDefault();
     const d = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 12 : 1);

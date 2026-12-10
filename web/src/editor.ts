@@ -201,6 +201,30 @@ export class Editor {
     this.selectionAnchor = -1;
   }
 
+  shiftSelectedLyrics(direction: -1 | 1): void {
+    const order = this.notesInTimeOrder();
+    if (direction === 1) order.reverse();
+    if (!this.selected.size || this.selected.has(order[0])) return;
+
+    const notes = this.p.notes;
+    const moved = new Set<number>();
+    let anchor = -1;
+    // Start at the destination edge to preserve lyrics on adjacent selected notes.
+    order.forEach((source, index) => {
+      if (!this.selected.has(source)) return;
+      const destination = order[index - 1];
+      notes[destination].lyric = notes[source].lyric;
+      notes[source].lyric = "-";
+      moved.add(destination);
+      if (source === this.selectionAnchor) anchor = destination;
+    });
+    this.selected = moved;
+    this.selectionAnchor = anchor;
+    this.host.commit();
+    this.host.selectionChanged();
+    this.invalidate();
+  }
+
   private selectRange(target: number): void {
     const order = this.notesInTimeOrder();
     if (!this.selected.has(this.selectionAnchor)) {
