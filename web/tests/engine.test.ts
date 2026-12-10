@@ -10,9 +10,9 @@ studio.loadLexicon(await gunzip(readFileSync(new URL("mandarin.txt.gz", gen)).bu
 const demo: Project = JSON.parse(readFileSync(new URL("../public/demo.json", import.meta.url), "utf8"));
 
 describe("engine", () => {
-  test("the demo splits into its four lines, read with the lexicon", () => {
+  test("the demo splits into ten render phrases, read with the lexicon", () => {
     const a = studio.analyze(demo);
-    expect(a.phrases.length).toBe(4);
+    expect(a.phrases.length).toBe(10);
     expect(a.warnings).toEqual([]);
     expect(a.notes.slice(0, 3).map((n) => n.pinyin)).toEqual(["chang2", "ting2", "wai4"]);
   });
@@ -36,7 +36,7 @@ describe("engine", () => {
 
   test("a bad request is an error, and the engine still works after it", () => {
     expect(() => studio.render("{}")).toThrow();
-    expect(studio.analyze(demo).phrases.length).toBe(4);
+    expect(studio.analyze(demo).phrases.length).toBe(10);
   });
 });
 

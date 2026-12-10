@@ -3,6 +3,8 @@
  * they touch, and nothing errors. `bun run build && bun run preview`, then
  * `bun tools/e2e.ts [url] [screenshot.png]`.
  */
+import { deepStrictEqual } from "node:assert";
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 
 const url = process.argv[2] ?? "http://127.0.0.1:5319/";
@@ -34,6 +36,9 @@ await page.goto(url);
 await page.evaluate(() => localStorage.clear());
 await page.reload();
 const first = await waitRendered("first render");
+const demo = JSON.parse(readFileSync(new URL("../public/demo.json", import.meta.url), "utf8"));
+const loaded = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!));
+deepStrictEqual(loaded, demo);
 console.log(`demo: ${first!.s} in ${first!.secs.toFixed(1)} s`);
 if (await page.locator("header :is(#rewind, #play, #undo, #redo)").count()) {
   await fail("removed controls are still in the header");
@@ -53,7 +58,7 @@ for (let b = 2; b <= 6; b += 0.25) await page.mouse.move(bx(b), box.y + box.heig
 await page.mouse.up();
 await page.waitForTimeout(250);
 const during = (await status()) ?? "";
-if (!/渲染中 3\/4/.test(during)) await fail(`a stroke over line 1 should re-render it alone: "${during}"`);
+if (!/渲染中 9\/10/.test(during)) await fail(`a stroke over line 1 should re-render it alone: "${during}"`);
 const second = await waitRendered("after a stroke");
 console.log(`stroke on line 1: "${during}" → ${second!.s} in ${second!.secs.toFixed(1)} s`);
 // Lift the pen, then draw backwards in the same parameter lane.
@@ -62,13 +67,13 @@ await page.mouse.down();
 await page.mouse.move(bx(7), box.y + box.height * 0.65);
 await page.mouse.up();
 const jaw = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).laneStrokes.jaw as [number, number][][]);
-if (jaw.length !== 2 || jaw[0].at(-1)![0] >= jaw[1][0][0]) await fail("parameter strokes joined across a gap");
+if (jaw.length !== demo.laneStrokes.jaw.length + 2 || jaw.at(-2)!.at(-1)![0] >= jaw.at(-1)![0][0]) await fail("parameter strokes joined across a gap");
 
-// a new note in the empty space to the right of the first line joins it
-await page.mouse.dblclick(roll.x + KEYS + 14.5 * PX, roll.y + RULER + 8 * ROW + ROW / 2);
+// a new note in the empty space before the first line
+await page.mouse.dblclick(roll.x + KEYS + 1.5 * PX, roll.y + RULER + 8 * ROW + ROW / 2);
 await page.waitForTimeout(300);
 const n = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).notes.length);
-if (n !== 47) await fail(`double-click added no note (${n} notes)`);
+if (n !== demo.notes.length + 1) await fail(`double-click added no note (${n} notes)`);
 await waitRendered("after adding a note");
 
 // lyric edit through the input
@@ -81,10 +86,10 @@ await page.waitForTimeout(200);
 await page.keyboard.press("Control+z");
 await page.waitForTimeout(300);
 const m = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).notes.length);
-if (m !== 46) await fail(`undo left ${m} notes`);
+if (m !== demo.notes.length) await fail(`undo left ${m} notes`);
 await waitRendered("after undo");
 
-// the pitch cursor draws the pitch curve on the roll itself (over 外, beats 2..4, midi 72)
+// the pitch cursor draws the pitch curve on the roll itself (over 外, beats 6..7.5, midi 72)
 await page.click('#lanes button[data-tool="pitch"]');
 // the roll fits the notes in view when a project loads (Editor.fitPitch), so its top row is not
 // the default 80: work it out the same way to put the stroke two semitones under the note
@@ -101,16 +106,16 @@ const top = await page.evaluate(
 );
 const ry = (midi: number) => roll.y + RULER + (top - midi) * ROW + ROW / 2;
 const pitchStrokes = () => page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).pitchStrokes as [number, number][][]);
-await page.mouse.move(bx(2.2), ry(70));
+await page.mouse.move(bx(6.2), ry(70));
 await page.mouse.down();
-for (let b = 2.2; b <= 3.8; b += 0.2) await page.mouse.move(bx(b), ry(70 - (b - 2.2) * 2));
+for (let b = 6.2; b <= 7.4; b += 0.2) await page.mouse.move(bx(b), ry(70 - (b - 6.2) * 2));
 await page.mouse.up();
 await page.waitForTimeout(250);
 const firstStroke = (await pitchStrokes()).at(-1)!;
 if (firstStroke.length < 2) await fail("the pitch cursor drew no line");
-await page.mouse.move(bx(5.5), ry(70));
+await page.mouse.move(bx(9.5), ry(70));
 await page.mouse.down();
-await page.mouse.move(bx(5), ry(71));
+await page.mouse.move(bx(9), ry(71));
 await page.mouse.up();
 const strokes = await pitchStrokes();
 const secondStroke = strokes.at(-1)!;
@@ -147,7 +152,7 @@ await page.screenshot({ path: shot });
 await page.evaluate(() => {
   const key = "chimera-studio:project";
   const p = JSON.parse(localStorage.getItem(key)!);
-  Object.assign(p, { bpm: 60, notes: [{ start: 0, len: 3, midi: 60, lyric: "啊" }], curves: {}, pitchStrokes: [] });
+  Object.assign(p, { bpm: 60, notes: [{ start: 0, len: 3, midi: 60, lyric: "啊" }], curves: {}, pitchStrokes: [], laneStrokes: {} });
   localStorage.setItem(key, JSON.stringify(p));
 });
 await page.reload();
