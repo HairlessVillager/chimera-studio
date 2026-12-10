@@ -451,6 +451,7 @@ export class Editor {
 
   /** Pick the cursor: lyrics (the roll edits notes) or pitch (the roll draws the pitch curve). */
   setTool(t: EditTool): void {
+    if (this.tool === "lyric" && t === "pitch") this.clearSelection();
     this.tool = t;
     // the roll draws pitch, so show that lane below too
     if (t === "pitch") this.lane = "pitch";
