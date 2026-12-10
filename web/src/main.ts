@@ -307,7 +307,7 @@ function editorHint(): string {
     const [index] = editor.selected;
     const note = project.notes[index];
     const info = renderer.analysis?.notes[index];
-    const actions = "↑↓ 移调（Shift 八度） · Delete 删除";
+    const actions = "Ctrl+Shift+←/→ 移动歌词 · ↑↓ 移调（Shift 八度） · Delete 删除";
     if (editor.selected.size === 1 && note) {
       return [`「${note.lyric}」`, info?.pinyin, info?.ipa && `[${info.ipa}]`, `${note.len} 拍`, "Enter 改歌词", actions]
         .filter(Boolean).join(" · ");
@@ -387,6 +387,18 @@ window.addEventListener("keydown", (e) => {
     if (!editor.selected.size) return;
     project.notes = project.notes.filter((_, i) => !editor.selected.has(i));
     editor.clearSelection();
+    commit();
+  } else if (mod && e.shiftKey && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && editor.selected.size) {
+    e.preventDefault();
+    const order = notesInFillOrder();
+    // Move the leading edge first so adjacent selected lyrics survive the shift.
+    if (e.key === "ArrowRight") order.reverse();
+    order.forEach(({ n, i }, index) => {
+      if (!editor.selected.has(i)) return;
+      const destination = order[index - 1];
+      if (destination) destination.n.lyric = n.lyric;
+      n.lyric = "-";
+    });
     commit();
   } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && editor.selected.size) {
     e.preventDefault();
