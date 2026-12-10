@@ -20,10 +20,24 @@ export interface VoiceSettings {
   vibratoRate: number;
 }
 
+export const METERS = {
+  "4/4": { bar: 4, unit: 1 },
+  "3/4": { bar: 3, unit: 1 },
+  "2/4": { bar: 2, unit: 1 },
+  "6/8": { bar: 3, unit: 0.5 },
+} as const;
+
+export type Meter = keyof typeof METERS;
+
+export function parseMeter(value: unknown): Meter {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(METERS, value) ? value as Meter : "4/4";
+}
+
 export interface Project {
   /** project format: 2 = curves hold absolute values */
   version: number;
   bpm: number;
+  meter: Meter;
   body: { female: number; child: number };
   voice: VoiceSettings;
   notes: Note[];
@@ -34,7 +48,7 @@ export interface Project {
 export const DEFAULT_VOICE: VoiceSettings = { pressure: 9, tension: 0.55, breathiness: 0.15, brightness: 0.25, roughness: 0.1, vibratoRate: 6 };
 
 export function emptyProject(): Project {
-  return { version: 2, bpm: 100, body: { female: 1, child: 0 }, voice: { ...DEFAULT_VOICE }, notes: [], curves: {} };
+  return { version: 2, bpm: 100, meter: "4/4", body: { female: 1, child: 0 }, voice: { ...DEFAULT_VOICE }, notes: [], curves: {} };
 }
 
 // ---------------------------------------------------------------- engine results

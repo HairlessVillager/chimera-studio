@@ -2,7 +2,7 @@ import "./style.css";
 import { Editor, type EditTool } from "./editor.ts";
 import { Renderer } from "./renderer.ts";
 import { FS, Player, wav } from "./audio.ts";
-import { DEFAULT_VOICE, LANES, emptyProject, lane, splitLyrics, type Note, type Project, type VoiceSettings } from "./model.ts";
+import { METERS, parseMeter, DEFAULT_VOICE, LANES, emptyProject, lane, splitLyrics, type Note, type Project, type VoiceSettings } from "./model.ts";
 import { prune } from "./curve.ts";
 
 const BASE = import.meta.env.BASE_URL;
@@ -73,7 +73,7 @@ function changed(): void {
   editor.invalidate();
 }
 
-type SavedProject = Omit<Project, "notes"> & { tones?: boolean; notes?: (Note & { noTone?: boolean })[] };
+type SavedProject = Omit<Project, "notes" | "meter"> & { meter?: unknown; tones?: boolean; notes?: (Note & { noTone?: boolean })[] };
 
 function load(p: SavedProject, record = true): void {
   // `vibrato` (a built-in depth) is gone: the vibrato lane draws it now
@@ -82,6 +82,7 @@ function load(p: SavedProject, record = true): void {
   const next: Project = {
     ...emptyProject(),
     ...settings,
+    meter: parseMeter(p.meter),
     voice: { ...DEFAULT_VOICE, ...voice },
     notes: notes.map(({ noTone: _noTone, ...note }) => note),
   };
@@ -166,12 +167,15 @@ const numbers = [
 ] as const;
 for (const [id, get, set] of numbers) num(id, get, set);
 
-$<HTMLSelectElement>("snap").addEventListener("change", (e) => {
-  editor.snap = parseFloat((e.target as HTMLSelectElement).value);
-  editor.invalidate();
+const meter = $<HTMLSelectElement>("meter");
+for (const name of Object.keys(METERS)) meter.add(new Option(name, name));
+meter.addEventListener("change", () => {
+  project.meter = parseMeter(meter.value);
+  commit();
 });
 
 function syncControls(): void {
+  meter.value = project.meter;
   for (const [id] of numbers) ($(id) as HTMLElement & { sync?: () => void }).sync?.();
   for (const b of document.querySelectorAll<HTMLButtonElement>("#lanes button[data-lane]")) {
     b.classList.toggle("on", b.dataset.lane === editor.lane);

@@ -4,7 +4,7 @@
  *
  * Curves store absolute values. The pitch lane displays them in cents from the current note.
  */
-import { ARTIC_KEYS, lane, midiName, hzToMidi, type Analysis, type Lane, type Note, type Project, type Rendered } from "./model.ts";
+import { METERS, ARTIC_KEYS, lane, midiName, hzToMidi, type Analysis, type Lane, type Note, type Project, type Rendered } from "./model.ts";
 import { drawSegment, insert, removeBetween, removeNear, valueAt as curveValueAt, type CurvePoint } from "./curve.ts";
 
 export interface EditorHost {
@@ -25,7 +25,7 @@ export interface EditorHost {
 const KEYS = 56;
 const FONT = '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif';
 const RULER = 22;
-const MIN_LEN = 1 / 16;
+const SNAP = 0.25;
 const C = {
   bg: "#15171c",
   rowBlack: "#111318",
@@ -74,7 +74,6 @@ export class Editor {
   /** midi of the top row */
   topMidi = 80;
   rowH = 32;
-  snap = 0.25;
   lane = "pitch";
   /** lyrics: the roll moves and resizes notes; pitch: the roll draws the pitch curve */
   tool: EditTool = "lyric";
@@ -148,7 +147,7 @@ export class Editor {
     return this.y(midi) + this.rowH / 2;
   }
   private snapBeat(b: number): number {
-    return this.snap > 0 ? Math.round(b / this.snap) * this.snap : b;
+    return Math.round(b / SNAP) * SNAP;
   }
   private local(e: PointerEvent | MouseEvent | WheelEvent, c: HTMLCanvasElement): { x: number; y: number } {
     const r = c.getBoundingClientRect();
@@ -256,13 +255,13 @@ export class Editor {
       const db = (x - d.x0) / this.pxPerBeat;
       for (const [i, n] of d.orig) {
         const end = this.snapBeat(n.start + n.len + db);
-        notes[i].len = Math.max(this.snap || MIN_LEN, end - n.start);
+        notes[i].len = Math.max(SNAP, end - n.start);
       }
       d.moved = true;
     } else if (d.kind === "create") {
       if (x !== d.lastX) {
         const end = this.snapBeat(this.beatAt(x));
-        d.note.len = Math.max(this.snap || MIN_LEN, end - d.note.start);
+        d.note.len = Math.max(SNAP, end - d.note.start);
         d.lastX = x;
       }
     } else if (d.kind === "box") {
@@ -319,7 +318,7 @@ export class Editor {
   }
 
   private addNote(x: number, y: number): Note {
-    const start = Math.max(0, this.snap > 0 ? Math.floor(this.beatAt(x) / this.snap) * this.snap : this.beatAt(x));
+    const start = Math.max(0, Math.floor(this.beatAt(x) / SNAP) * SNAP);
     const n: Note = { start, len: 1, midi: this.midiAt(y), lyric: "啊" };
     this.p.notes.push(n);
     this.selected = new Set([this.p.notes.length - 1]);
@@ -509,15 +508,15 @@ export class Editor {
 
   private grid(g: CanvasRenderingContext2D, w: number, top: number, h: number): void {
     const b0 = Math.floor(this.scroll), b1 = Math.ceil(this.beatAt(w));
-    const step = this.pxPerBeat < 24 ? 4 : 1;
-    for (let b = b0; b <= b1; b++) {
-      if (b % step) continue;
-      g.fillStyle = b % 4 === 0 ? C.bar : C.beat;
+    const { unit, bar } = METERS[this.p.meter];
+    const step = unit * this.pxPerBeat < 24 ? bar : unit;
+    for (let b = Math.ceil(b0 / step) * step; b <= b1; b += step) {
+      g.fillStyle = b % bar === 0 ? C.bar : C.beat;
       g.fillRect(Math.round(this.x(b)), top, 1, h);
     }
-    if (this.snap > 0 && this.snap * this.pxPerBeat >= 10) {
+    if (SNAP * this.pxPerBeat >= 10) {
       g.fillStyle = "rgba(255,255,255,0.025)";
-      for (let b = Math.floor(this.scroll / this.snap) * this.snap; b <= b1; b += this.snap) g.fillRect(Math.round(this.x(b)), top, 1, h);
+      for (let b = Math.floor(this.scroll / SNAP) * SNAP; b <= b1; b += SNAP) g.fillRect(Math.round(this.x(b)), top, 1, h);
     }
   }
 
@@ -632,8 +631,9 @@ export class Editor {
     g.fillStyle = "#0e1014";
     g.fillRect(0, 0, w, RULER);
     g.fillStyle = C.dim;
-    for (let b = Math.floor(this.scroll); this.x(b) < w; b++) {
-      if (b % 4 === 0) g.fillText(String(b / 4 + 1), this.x(b) + 3, RULER / 2);
+    const { bar } = METERS[p.meter];
+    for (let i = Math.floor(this.scroll / bar); this.x(i * bar) < w; i++) {
+      g.fillText(String(i + 1), this.x(i * bar) + 3, RULER / 2);
     }
     this.playheadLine(g, h);
   }
