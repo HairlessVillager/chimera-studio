@@ -5,7 +5,7 @@
  * Curves store absolute values. The pitch lane displays them in cents from the current note.
  */
 import { METERS, ARTIC_KEYS, lane, midiName, hzToMidi, type Analysis, type Lane, type Note, type Project, type Rendered } from "./model.ts";
-import { drawSegment, insert, removeBetween, removeNear, valueAt as curveValueAt, type CurvePoint } from "./curve.ts";
+import { cutPitchStrokes, drawSegment, insert, removeBetween, removeNear, valueAt as curveValueAt, type CurvePoint } from "./curve.ts";
 
 export interface EditorHost {
   project(): Project;
@@ -62,6 +62,7 @@ type Drag =
       /** where its values come from: the lane panel, or (pitch only) the roll's rows */
       space: "lane" | "roll";
       erase: boolean;
+      stroke?: CurvePoint[];
       lastBeat: number;
       lastY: number;
     }
@@ -487,14 +488,28 @@ export class Editor {
   private startDraw(e: PointerEvent, id: string, space: "lane" | "roll", x: number, y: number): void {
     const erase = e.button === 2 || e.altKey;
     const b = this.beatAt(x);
-    if (erase) {
+    let stroke: CurvePoint[] | undefined;
+    if (id === "pitch") {
+      const strokes = this.p.pitchStrokes ??= [];
+      if (erase) {
+        const radius = 4 / this.pxPerBeat;
+        cutPitchStrokes(strokes, b - radius, b + radius);
+      } else {
+        const v = this.valueAt(id, space, b, y);
+        if (Number.isFinite(v)) {
+          cutPitchStrokes(strokes, b, b);
+          stroke = [[b, v]];
+          strokes.push(stroke);
+        }
+      }
+    } else if (erase) {
       const pts = this.p.curves[id];
       if (pts) removeNear(pts, b, 4 / this.pxPerBeat);
     } else {
       const v = this.valueAt(id, space, b, y);
       if (Number.isFinite(v)) insert((this.p.curves[id] ??= []), b, v);
     }
-    this.drag = { kind: "draw", lane: id, space, erase, lastBeat: b, lastY: y };
+    this.drag = { kind: "draw", lane: id, space, erase, stroke, lastBeat: b, lastY: y };
     this.invalidate();
   }
 
@@ -502,7 +517,22 @@ export class Editor {
   private drawTo(x: number, y: number, d: Extract<Drag, { kind: "draw" }>): void {
     const b = this.beatAt(x);
     if (Math.abs(b - d.lastBeat) * this.pxPerBeat < 1.5) return;
-    if (d.erase) {
+    if (d.lane === "pitch") {
+      const strokes = this.p.pitchStrokes ??= [];
+      const lo = Math.min(b, d.lastBeat), hi = Math.max(b, d.lastBeat);
+      if (d.erase) cutPitchStrokes(strokes, lo, hi);
+      else {
+        const v = this.valueAt(d.lane, d.space, b, y);
+        if (Number.isFinite(v)) {
+          if (!d.stroke) {
+            d.stroke = [];
+            strokes.push(d.stroke);
+          }
+          cutPitchStrokes(strokes, lo, hi, d.stroke);
+          drawSegment(d.stroke, d.lastBeat, b, v);
+        }
+      }
+    } else if (d.erase) {
       const pts = this.p.curves[d.lane];
       if (pts) removeBetween(pts, Math.min(b, d.lastBeat), Math.max(b, d.lastBeat));
     } else {
@@ -609,7 +639,9 @@ export class Editor {
       });
       g.globalAlpha = 1;
     }
-    if (this.tool === "pitch") this.drawPitchCurve(g);
+    if (this.tool === "pitch") {
+      for (const pts of this.p.pitchStrokes ?? []) this.drawPitchCurve(g, pts);
+    }
     // lyrics on top of the trace, pinyin above the note
     g.textBaseline = "middle";
     p.notes.forEach((n, i) => {
@@ -676,8 +708,7 @@ export class Editor {
   }
 
   /** The pitch curve on the roll: absolute midi, one straight line through the points drawn. */
-  private drawPitchCurve(g: CanvasRenderingContext2D): void {
-    const pts = this.p.curves.pitch;
+  private drawPitchCurve(g: CanvasRenderingContext2D, pts: CurvePoint[]): void {
     if (!pts?.length) return;
     g.strokeStyle = C.edit;
     g.fillStyle = C.edit;
@@ -818,8 +849,9 @@ export class Editor {
     }
     this.drawLaneDefault(g, l, s, w);
     // The pitch lane projects the stored MIDI curve onto each note's offset scale.
-    const pts = p.curves[l.id];
-    if (pts?.length) {
+    const strokes = l.id === "pitch" ? p.pitchStrokes ?? [] : [p.curves[l.id]];
+    for (const pts of strokes) {
+      if (!pts?.length) continue;
       g.strokeStyle = C.edit;
       g.fillStyle = C.edit;
       g.lineWidth = 2;

@@ -93,14 +93,24 @@ const top = await page.evaluate(
   { row: ROW, ruler: RULER },
 );
 const ry = (midi: number) => roll.y + RULER + (top - midi) * ROW + ROW / 2;
-const points = () => page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).curves.pitch.length);
-const before = await points();
+const pitchStrokes = () => page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).pitchStrokes as [number, number][][]);
 await page.mouse.move(bx(2.2), ry(70));
 await page.mouse.down();
 for (let b = 2.2; b <= 3.8; b += 0.2) await page.mouse.move(bx(b), ry(70 - (b - 2.2) * 2));
 await page.mouse.up();
 await page.waitForTimeout(250);
-if ((await points()) <= before) await fail(`the pitch cursor drew nothing (${await points()} points)`);
+const firstStroke = (await pitchStrokes()).at(-1)!;
+if (firstStroke.length < 2) await fail("the pitch cursor drew no line");
+await page.mouse.move(bx(5.5), ry(70));
+await page.mouse.down();
+await page.mouse.move(bx(5), ry(71));
+await page.mouse.up();
+const strokes = await pitchStrokes();
+const secondStroke = strokes.at(-1)!;
+if (!strokes.some(s => JSON.stringify(s) === JSON.stringify(firstStroke)) ||
+    secondStroke.length < 2 || secondStroke[0][0] <= firstStroke.at(-1)![0]) {
+  await fail("two separate pitch strokes were joined");
+}
 await waitRendered("after a pitch stroke");
 await page.click('#lanes button[data-tool="lyric"]');
 

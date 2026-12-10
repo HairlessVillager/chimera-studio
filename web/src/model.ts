@@ -42,6 +42,7 @@ export interface Project {
   voice: VoiceSettings;
   notes: Note[];
   /** lane id → points [beat, absolute value], sorted by beat */
+  pitchStrokes?: [number, number][][];
   curves: Record<string, [number, number][]>;
 }
 

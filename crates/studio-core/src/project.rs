@@ -63,6 +63,8 @@ pub struct Project {
     /// lane id → points (beat, absolute value); see `params`
     #[serde(default)]
     pub curves: BTreeMap<String, Vec<[f64; 2]>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pitch_strokes: Vec<Vec<[f64; 2]>>,
     /// output sample rate (Hz)
     #[serde(default = "default_fs")]
     pub fs: f64,
@@ -116,6 +118,8 @@ pub fn analyze(p: &Project, lex: &MandarinLexicon) -> Analysis {
         }
     }
     let curves: BTreeMap<&str, Curve> = p.curves.iter().filter(|(k, _)| known(k)).map(|(k, v)| (k.as_str(), Curve::new(v))).filter(|(_, c)| !c.is_empty()).collect();
+
+    let pitch_strokes: Vec<_> = p.pitch_strokes.iter().map(|points| Curve::new(points)).collect();
 
     // sounding notes in time order, each cut where the next begins (one voice sings one note)
     let mut order: Vec<usize> = (0..p.notes.len()).filter(|&i| p.notes[i].len > 0.0 && p.notes[i].midi.is_finite()).collect();
@@ -173,12 +177,14 @@ pub fn analyze(p: &Project, lex: &MandarinLexicon) -> Analysis {
                 pc.insert(id.to_string(), pts.iter().map(|p| [p[0] * spb - start, p[1]]).collect());
             }
         }
+        let phrase_pitch = pitch_strokes.iter().filter_map(|stroke| stroke.clip(lo, hi))
+            .map(|pts| pts.iter().map(|p| [p[0] * spb - start, p[1]]).collect()).collect();
         phrases.push(PhraseJob {
             notes: idx,
             start,
             from,
             to,
-            request: RenderRequest { fs: p.fs, body: p.body, bpm: p.bpm, voice: p.voice, notes, curves: pc },
+            request: RenderRequest { fs: p.fs, body: p.body, bpm: p.bpm, voice: p.voice, notes, curves: pc, pitch_strokes: phrase_pitch },
         });
         a = b + 1;
     }

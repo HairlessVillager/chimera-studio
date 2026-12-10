@@ -77,6 +77,19 @@ fn the_pitch_lane_sets_an_absolute_pitch() {
 }
 
 #[test]
+fn pitch_strokes_leave_the_gap_at_the_notes_pitch() {
+    let mut p = project(serde_json::json!({}));
+    p.pitch_strokes = vec![vec![[0.0, 65.0], [0.5, 65.0]], vec![[2.5, 67.0], [4.0, 67.0]]];
+    let a = analyze(&p, &common::lexicon());
+    let r = render(&a.phrases[0].request);
+    let midi_at = |t: f64| 69.0 + 12.0 * (r.f0[(t * r.rate) as usize] as f64 / 440.0).log2();
+    for (time, expected) in [(0.75, 65.0), (1.45, 57.0), (2.75, 67.0)] {
+        let midi = midi_at(time);
+        assert!((midi - expected).abs() < 0.5, "at {time}s expected {expected}, sang {midi}");
+    }
+}
+
+#[test]
 fn the_render_keeps_the_plans_own_values_for_the_default_line() {
     let (_, r) = one_phrase(serde_json::json!({"pitch": [[0, 58], [4, 58]]}));
     let h = held(&r);

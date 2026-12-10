@@ -55,6 +55,8 @@ pub struct RenderRequest {
     pub notes: Vec<SungNote>,
     /// lane id → points (s from the request's 0, absolute value)
     pub curves: BTreeMap<String, Vec<[f64; 2]>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pitch_strokes: Vec<Vec<[f64; 2]>>,
 }
 
 /// A rendered phrase: its audio, and what the voice did, frame by frame.
@@ -286,14 +288,14 @@ pub fn render(req: &RenderRequest) -> Rendered {
 
     let mut source_lanes: Vec<(&'static str, Curve)> = Vec::new();
     let mut artic_lanes: Vec<(ArticKey, Curve)> = Vec::new();
-    let mut pitch: Option<Curve> = None;
+    let mut pitch: Vec<_> = req.pitch_strokes.iter().map(|pts| Curve::new(pts)).collect();
     for (id, pts) in &req.curves {
         let c = Curve::new(pts);
         if c.is_empty() {
             continue;
         }
         if id == params::PITCH {
-            pitch = Some(c);
+            pitch.push(c);
         } else if let Some(k) = params::SOURCE_LANES.iter().find(|s| **s == id.as_str()) {
             source_lanes.push((k, c));
         } else if let Some(k) = artic_lane(id) {
@@ -303,10 +305,10 @@ pub fn render(req: &RenderRequest) -> Rendered {
     // keep the score within its capacity, coarsening the steps if a lot is drawn
     let budget = (GestureScore::CAPACITY - plan.gestures.len()).saturating_sub(256) as f64;
     let span_len = |c: &Curve| c.span(FADE).map_or(0.0, |(a, b)| (b - a).max(0.0));
-    let pitch_span = pitch.as_ref().map_or(0.0, span_len);
+    let pitch_span = pitch.iter().map(span_len).sum::<f64>();
     let artic_total: f64 = artic_lanes.iter().map(|(_, c)| span_len(c)).sum();
     let coarse = ((pitch_span + artic_total) / budget.max(1.0)).max(0.0);
-    let pitch_extra = pitch.as_ref().map(|c| pitch_overrides(c, end, OVERRIDE_STEP.max(coarse))).unwrap_or_default();
+    let pitch_extra: Vec<_> = pitch.iter().flat_map(|c| pitch_overrides(c, end, OVERRIDE_STEP.max(coarse))).collect();
     let extra = overrides(&plan.gestures, &artic_lanes, &rest, end, coarse);
     let mut gestures = without_vibrato(&plan.gestures);
     gestures.extend_from_slice(&pitch_extra);

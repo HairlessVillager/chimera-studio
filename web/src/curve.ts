@@ -33,6 +33,20 @@ export function drawSegment(pts: CurvePoint[], from: number, to: number, value: 
   insert(pts, to, value);
 }
 
+/** Remove the swept pitch range, retaining the two sides as independent strokes. */
+export function cutPitchStrokes(strokes: CurvePoint[][], lo: number, hi: number, active?: CurvePoint[]): void {
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    const pts = strokes[i];
+    if (pts === active || !pts.length || pts[0][0] > hi || pts[pts.length - 1][0] < lo) continue;
+    const left = pts.slice(0, lowerBound(pts, lo));
+    const right = pts.slice(upperBound(pts, hi));
+    // Preserve the shape up to the cut even when it falls between sparse samples.
+    if (left.length) left.push([lo, valueAt(pts, lo)!]);
+    if (right.length) right.unshift([hi, valueAt(pts, hi)!]);
+    strokes.splice(i, 1, ...[left, right].filter(part => part.length));
+  }
+}
+
 /** Remove every point with `lo <= beat <= hi`. */
 export function removeBetween(pts: CurvePoint[], lo: number, hi: number): void {
   const a = lowerBound(pts, lo), z = upperBound(pts, hi);
