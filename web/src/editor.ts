@@ -261,7 +261,8 @@ export class Editor {
       d.moved = true;
     } else if (d.kind === "create") {
       if (x !== d.lastX) {
-        d.note.len = Math.max(MIN_LEN, this.beatAt(x) - d.note.start);
+        const end = this.snapBeat(this.beatAt(x));
+        d.note.len = Math.max(this.snap || MIN_LEN, end - d.note.start);
         d.lastX = x;
       }
     } else if (d.kind === "box") {
