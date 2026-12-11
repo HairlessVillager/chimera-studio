@@ -41,7 +41,7 @@ pub struct Note {
     /// length (beats)
     pub len: f64,
     pub midi: f64,
-    /// a character, toned pinyin ("hang2"), or "-" to continue the previous vowel
+    /// sung lyrics, or "-" to continue the previous vowel
     #[serde(default)]
     pub lyric: String,
 }
@@ -171,12 +171,13 @@ pub fn analyze(p: &Project, lex: &MandarinLexicon) -> Analysis {
         let readings = read_phrase(&lyrics, lex);
         let mut notes = Vec::with_capacity(idx.len());
         for (k, (r, &(i, len))) in readings.into_iter().zip(&sung[a..=b]).enumerate() {
-            let syl = r.syl;
-            infos[i] = NoteInfo { pinyin: r.pinyin, ipa: ipa(&syl), phrase: phrases.len() as i64, unread: r.fallback };
+            let phonemes = r.syllables.iter().map(ipa).collect::<Vec<_>>().join(" ");
+            infos[i] = NoteInfo { pinyin: r.pinyin, ipa: phonemes, phrase: phrases.len() as i64, unread: r.fallback };
             if r.fallback {
                 warnings.push(AnalysisWarning::UnreadNote { note: i + 1, lyric: lyrics[k].to_owned() });
             }
-            notes.push(SungNote { midi: p.notes[i].midi, beats: len, syl });
+            let beats = len / r.syllables.len() as f64;
+            notes.extend(r.syllables.into_iter().map(|syl| SungNote { midi: p.notes[i].midi, beats, syl }));
         }
         let from = p.notes[idx[0]].start * spb;
         let (li, llen) = sung[b];

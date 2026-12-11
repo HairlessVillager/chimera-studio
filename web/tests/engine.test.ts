@@ -28,6 +28,32 @@ describe("engine", () => {
     ]);
   });
 
+  test("mixed lyrics keep every syllable within its score note", () => {
+    const lyrics = splitLyrics("银 行 hello きょう приве́т ni3 -");
+    expect(lyrics).toEqual(["银", "行", "hello", "きょう", "приве́т", "ni3", "-"]);
+    const notes = lyrics.map((lyric, i) => ({ start: i, len: 1, midi: 60 + i, lyric }));
+    const analysis = studio.analyze({ ...demo, notes });
+    expect(analysis.warnings).toEqual([]);
+    expect(analysis.phrases).toHaveLength(1);
+    expect(analysis.notes.slice(0, 2).map(n => n.pinyin)).toEqual(["yin2", "hang2"]);
+    const request = analysis.phrases[0].request as { notes: { midi: number; beats: number }[] };
+    for (const [i, count] of [1, 1, 2, 2, 2, 1, 1].entries()) {
+      const parts = request.notes.filter(n => n.midi === 60 + i);
+      expect(parts).toHaveLength(count);
+      expect(parts.reduce((sum, n) => sum + n.beats, 0)).toBe(1);
+    }
+    const audio = studio.render(JSON.stringify(request)).audio;
+    expect(audio.every(Number.isFinite)).toBe(true);
+    expect(audio.some(s => Math.abs(s) > 0.1)).toBe(true);
+  }, 60000);
+
+  test("a Japanese geminate spans neighbouring score notes", () => {
+    const notes = ["が", "っ", "こ", "う"].map((lyric, start) => ({ lyric, start, len: 1, midi: 60 }));
+    const analysis = studio.analyze({ ...demo, notes });
+    expect(analysis.warnings).toEqual([]);
+    expect(analysis.notes[1].ipa).toBe(analysis.notes[0].ipa.slice(-1));
+  });
+
   test("a phrase renders, the same every time", () => {
     const req = JSON.stringify(studio.analyze(demo).phrases[0].request);
     const t = performance.now();

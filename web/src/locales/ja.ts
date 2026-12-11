@@ -35,7 +35,7 @@ export const ja: Messages = {
   defaultHint: "スペースで再生・停止 · Ctrl+Z で元に戻す · Ctrl+Shift+Z でやり直す",
   fillHelp: "選択した音符のうち最も早いものから歌詞を割り当てます。未選択の場合は最初の音符から始めます。直前の母音を伸ばすには - を使います。",
   split: "分割方法",
-  auto: "自動（漢字は1字ずつ、ピンインは音節単位）",
+  auto: "自動（文字種で判別）",
   space: "空白で分割",
   character: "文字単位",
   sample: "chang2 ting2 wai4",

@@ -18,5 +18,6 @@ cp target/wasm32-unknown-unknown/release/studio_wasm.wasm "$gen/studio.wasm"
 # the Mandarin lexicon and its licence, straight from upstream
 cp "$upstream/public/data/mandarin.txt.gz" "$gen/mandarin.txt.gz"
 cp "$upstream/public/data/MANDARIN-PINYIN-LICENSE.txt" "$gen/MANDARIN-PINYIN-LICENSE.txt"
+cp "$upstream/public/data/CMUDICT-LICENSE.txt" "$gen/CMUDICT-LICENSE.txt"
 cp "$upstream/LICENSE" "$gen/CHIMERA-LICENSE.txt"
 echo "web/public/gen: $(du -h "$gen/studio.wasm" | cut -f1) wasm"

@@ -35,7 +35,7 @@ export const ko: Messages = {
   defaultHint: "스페이스로 재생 또는 정지 · Ctrl+Z 실행 취소 · Ctrl+Shift+Z 다시 실행",
   fillHelp: "선택한 음표 중 가장 앞선 음표부터 가사를 채웁니다. 선택한 음표가 없으면 첫 음표부터 시작합니다. 앞 음절의 모음을 늘이려면 -를 입력하세요.",
   split: "나누는 기준",
-  auto: "자동 (한자는 글자별, 병음은 음절별)",
+  auto: "자동 (문자 종류별)",
   space: "공백 단위",
   character: "문자 단위",
   sample: "chang2 ting2 wai4",

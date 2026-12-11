@@ -8,7 +8,7 @@ export interface Note {
   /** length (beats) */
   len: number;
   midi: number;
-  /** a character, toned pinyin ("hang2"), or "-" to continue the previous vowel */
+  /** sung lyrics, or "-" to continue the previous vowel */
   lyric: string;
 }
 
@@ -172,12 +172,10 @@ export const midiName = (m: number) => ["C", "C♯", "D", "D♯", "E", "F", "F�
 export const hzToMidi = (f: number) => 69 + 12 * Math.log2(f / 440);
 
 
-/** Lyrics text → one entry per note: Han characters one by one; Latin words (pinyin, with an
- * optional tone number) whole; "-" (continue the vowel) as is; punctuation and spaces dropped. */
+/** Assign Han characters, kana runs, English or Russian words, and toned pinyin to notes. */
 export function splitLyrics(text: string, mode: "auto" | "space" | "character" = "auto"): string[] {
   if (mode === "space") return text.match(/\S+/gu) ?? [];
   if (mode === "character") return text.normalize("NFC").match(/[\p{L}\p{N}]\p{M}*|[-~～ー+]/gu) ?? [];
-  const out: string[] = [];
-  for (const m of text.matchAll(/[\u3400-\u9fff\uf900-\ufaff]|[A-Za-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜüÜ]+[1-5]?|[-~～ー+]/g)) out.push(m[0]);
-  return out;
+  const words = /\p{Script=Han}|[\p{Script=Hiragana}\p{Script=Katakana}ーｰ]+|(?:[вкс]\s+)?\p{Script=Cyrillic}[\p{Script=Cyrillic}\u0301]*(?:-\p{Script=Cyrillic}[\p{Script=Cyrillic}\u0301]*)*|[\p{Script=Latin}\p{M}]+(?:['’\-][\p{Script=Latin}\p{M}]+)*[1-5]?|[-~～+]/giu;
+  return text.normalize("NFC").match(words) ?? [];
 }

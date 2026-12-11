@@ -43,6 +43,7 @@ await copyFile(
 const copies: Array<[string, string]> = [
   ["public/data/mandarin.txt.gz", "mandarin.txt.gz"],
   ["public/data/MANDARIN-PINYIN-LICENSE.txt", "MANDARIN-PINYIN-LICENSE.txt"],
+  ["public/data/CMUDICT-LICENSE.txt", "CMUDICT-LICENSE.txt"],
   ["LICENSE", "CHIMERA-LICENSE.txt"],
 ];
 for (const [from, to] of copies) {
