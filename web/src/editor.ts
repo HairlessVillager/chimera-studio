@@ -4,6 +4,7 @@
  *
  * Curves store absolute values. The pitch lane displays them in cents from the current note.
  */
+import { strings } from "./i18n.ts";
 import { METERS, ARTIC_KEYS, lane, midiName, hzToMidi, type Analysis, type Lane, type Note, type Project, type Rendered } from "./model.ts";
 import { cutStrokes, drawSegment, valueAt as curveValueAt, type CurvePoint } from "./curve.ts";
 
@@ -906,7 +907,7 @@ export class Editor {
     g.fillText(fmt(s.lo), 4, s.y(s.lo));
     g.fillStyle = C.text;
     g.font = `11px ${FONT}`;
-    g.fillText(l.unit, 4, (s.y(s.lo) + s.y((s.lo + s.hi) / 2)) / 2);
+    g.fillText(l.unit === "cents" ? strings.cents : l.unit, 4, (s.y(s.lo) + s.y((s.lo + s.hi) / 2)) / 2);
     this.playheadLine(g, h);
   }
 }

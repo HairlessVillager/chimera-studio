@@ -1,4 +1,5 @@
 import "./style.css";
+import { preferredLocale, setLocale, strings, translatePage, type Locale } from "./i18n.ts";
 import { Editor, type EditTool } from "./editor.ts";
 import { Renderer } from "./renderer.ts";
 import { FS, Player, wav } from "./audio.ts";
@@ -198,16 +199,14 @@ function syncControls(): void {
 // lane buttons
 {
   const box = $("lane-parameters");
-  for (const group of ["常规", "发音器官"] as const) {
+  for (const group of ["general", "articulators"] as const) {
     const g = document.createElement("span");
     g.className = "group";
-    g.textContent = group;
+    g.dataset.msg = group;
     box.append(g);
     for (const l of LANES.filter((x) => x.group === group)) {
       const b = document.createElement("button");
       b.dataset.lane = l.id;
-      b.textContent = l.label;
-      b.title = l.hint;
       b.onclick = () => {
         editor.setLane(l.id);
         syncControls();
@@ -229,7 +228,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("#lanes button[data
 }
 
 $("new").onclick = () => {
-  if (confirm("清空当前工程？（可以撤销）")) load(emptyProject());
+  if (confirm(strings.confirmNew)) load(emptyProject());
 };
 $("demo").onclick = async () => load(await (await fetch(`${BASE}demo.json`)).json());
 $("save").onclick = () => download(new Blob([JSON.stringify(project, null, 1)], { type: "application/json" }), "project.chimera.json");
@@ -240,13 +239,13 @@ $<HTMLInputElement>("file").addEventListener("change", async (e) => {
   try {
     load(JSON.parse(await f.text()));
   } catch (err) {
-    alert(`打不开这个文件：${err}`);
+    alert(strings.openFailed(err));
   }
   (e.target as HTMLInputElement).value = "";
 });
 $("export").onclick = () => {
   const { done, total } = renderer.progress();
-  if (done < total && !confirm(`还有 ${total - done} 句没渲染完，先导出已完成的部分？`)) return;
+  if (done < total && !confirm(strings.exportPartial(total - done))) return;
   const { samples } = renderer.mix(FS);
   download(wav(samples), "song.wav");
 };
@@ -295,35 +294,37 @@ $("fill-cancel").onclick = () => fillDialog.close();
 
 function editorHint(): string {
   if (document.activeElement === $("lyric")) {
-    return "编辑歌词 · Enter 或 Tab 跳到下一个音符 · Esc 取消";
+    return strings.editing;
   }
   if (hintArea === "lane") {
     const l = lane(editor.lane);
-    const draw = l.id === "pitch" ? "在音符范围内绘制" : "左键绘制绝对值";
-    return `${l.label} · ${l.hint} · ${draw} · 右键或 Alt 删点 · 蓝线为默认值，红线为曲线值`;
+    const draw = l.id === "pitch" ? strings.drawPitch : strings.drawValue;
+    return [strings.lanes[l.id].label, strings.lanes[l.id].hint, draw, strings.laneHelp].join(" · ");
   }
   if (editor.tool === "pitch") {
-    return "音高工具 · 沿钢琴卷帘的音高行绘制 · 右键或 Alt 删点 · 点击标尺定位播放";
+    return strings.pitchHelp;
   }
   if (editor.selected.size) {
     const [index] = editor.selected;
     const note = project.notes[index];
     const info = renderer.analysis?.notes[index];
-    const actions = "Ctrl+Shift+←/→ 移动歌词 · ↑↓ 移调（Shift 八度） · Delete 删除";
+    const actions = strings.noteActions;
     if (editor.selected.size === 1 && note) {
-      return [`「${note.lyric}」`, info?.pinyin, info?.ipa && `[${info.ipa}]`, `${note.len} 拍`, "Enter 改歌词", actions]
+      return [note.lyric, info?.pinyin, info?.ipa && `[${info.ipa}]`, strings.beats(note.len), strings.editLyric, actions]
         .filter(Boolean).join(" · ");
     }
-    return `选中 ${editor.selected.size} 个音符 · ${actions}`;
+    return `${strings.selected(editor.selected.size)} · ${actions}`;
   }
   if (hintArea === "roll") {
-    return "双击空白处添加四分音符，第二下按住左右拖动可改长度 · 双击音符改歌词，拖动移动，拖右缘改长度 · 拖空白处框选 · Shift+滚轮左右滚动、Ctrl+滚轮缩放 · 点击标尺定位播放";
+    return strings.rollHelp;
   }
-  return "空格播放或停止 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做";
+  return strings.defaultHint;
 }
 
 function updateEditorHint(): void {
-  const warning = renderer.error || (hintArea === null ? renderer.analysis?.warnings.join("；") : "");
+  const warning = renderer.error ? strings.renderFailed(renderer.error) : hintArea === null && renderer.analysis?.warnings
+    .map(w => w.code === "unknownLane" ? strings.unknownLane(w.id) : strings.unreadNote(w.note, w.lyric))
+    .join(strings.warningSeparator);
   const text = warning || editorHint();
   const footer = $("editor-hint");
   footer.classList.toggle("warning", Boolean(warning));
@@ -346,14 +347,36 @@ for (const [selector, area] of [[".roll-wrap, .lane-tools", "roll"], ["#lane, #l
 $("lyric").addEventListener("focus", updateEditorHint);
 $("lyric").addEventListener("blur", updateEditorHint);
 
+let engineState: "loading" | "ready" | "failed" = "loading";
+let engineError: unknown;
+
+function updateStatus(): void {
+  const el = $("status");
+  const { done, total } = renderer.progress();
+  el.dataset.done = String(done);
+  el.dataset.total = String(total);
+  if (engineState !== "ready") {
+    el.dataset.state = engineState;
+    el.textContent = engineState === "failed" ? strings.engineFailed(engineError) : strings.loading;
+  } else if (renderer.error) {
+    el.dataset.state = "failed";
+    el.textContent = strings.renderFailed(renderer.error);
+  } else if (done < total) {
+    el.dataset.state = "rendering";
+    el.textContent = strings.rendering(done, total, renderer.threads);
+  } else {
+    el.dataset.state = total ? "rendered" : "empty";
+    el.textContent = total ? strings.rendered(total) : strings.empty;
+  }
+}
+
 renderer.onChange = () => {
   if (renderer.error) playbackRequested = false;
   if (playbackRequested && renderer.playbackReady) {
     if (player.playing) playhead = player.position();
     play();
   }
-  const { done, total } = renderer.progress();
-  $("status").textContent = total ? (done < total ? `渲染中 ${done}/${total} 句（${renderer.threads} 线程）` : `已渲染 ${total} 句`) : "没有音符";
+  updateStatus();
   syncControls();
   editor.invalidate();
 };
@@ -414,13 +437,15 @@ function loop(): void {
 }
 
 async function start(): Promise<void> {
-  $("status").textContent = "加载引擎…";
   try {
     await renderer.init(BASE);
   } catch (err) {
-    $("status").textContent = `引擎加载失败：${err}`;
+    engineState = "failed";
+    engineError = err;
+    updateStatus();
     return;
   }
+  engineState = "ready";
   const stored = localStorage.getItem(SAVE_KEY);
   let p: Project | null = null;
   if (stored) {
@@ -434,5 +459,30 @@ async function start(): Promise<void> {
   load(p!, false);
   requestAnimationFrame(loop);
 }
+
+const localeKey = "chimera-studio:locale";
+const language = $<HTMLSelectElement>("language");
+
+function applyLanguage(locale: Locale): void {
+  setLocale(locale);
+  language.value = locale;
+  document.documentElement.lang = locale;
+  translatePage();
+  for (const button of document.querySelectorAll<HTMLButtonElement>("#lane-parameters [data-lane]")) {
+    const { label, hint } = strings.lanes[lane(button.dataset.lane!).id];
+    button.textContent = label;
+    button.title = hint;
+  }
+  updateStatus();
+  updateEditorHint();
+  editor.invalidate();
+}
+
+applyLanguage(preferredLocale(localStorage.getItem(localeKey), navigator.languages));
+language.addEventListener("change", () => {
+  const locale = preferredLocale(language.value, []);
+  applyLanguage(locale);
+  localStorage.setItem(localeKey, locale);
+});
 
 void start();

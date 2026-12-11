@@ -99,12 +99,28 @@ pub struct PhraseJob {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[serde(tag = "code", rename_all = "camelCase")]
+pub enum AnalysisWarning {
+    UnknownLane { id: String },
+    UnreadNote { note: usize, lyric: String },
+}
+
+impl std::fmt::Display for AnalysisWarning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownLane { id } => write!(f, "unknown curve lane '{id}' ignored"),
+            Self::UnreadNote { note, lyric } => write!(f, "note {note} ('{lyric}') can't be read; it sings 'a'"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Analysis {
     pub phrases: Vec<PhraseJob>,
     /// per project note, in the project's order
     pub notes: Vec<NoteInfo>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<AnalysisWarning>,
 }
 
 /// Split a project into phrases (at rests) and read its lyrics.
@@ -113,7 +129,7 @@ pub fn analyze(p: &Project, lex: &MandarinLexicon) -> Analysis {
     let mut warnings = Vec::new();
     for id in p.curves.keys().chain(p.lane_strokes.keys()) {
         if !known(id) {
-            warnings.push(format!("unknown curve lane '{id}' ignored"));
+            warnings.push(AnalysisWarning::UnknownLane { id: id.clone() });
         }
     }
     let curves: BTreeMap<&str, Curve> = p.curves.iter().filter(|(k, _)| known(k)).map(|(k, v)| (k.as_str(), Curve::new(v))).filter(|(_, c)| !c.is_empty()).collect();
@@ -158,7 +174,7 @@ pub fn analyze(p: &Project, lex: &MandarinLexicon) -> Analysis {
             let syl = r.syl;
             infos[i] = NoteInfo { pinyin: r.pinyin, ipa: ipa(&syl), phrase: phrases.len() as i64, unread: r.fallback };
             if r.fallback {
-                warnings.push(format!("note {} ('{}') can't be read; it sings 'a'", i + 1, lyrics[k]));
+                warnings.push(AnalysisWarning::UnreadNote { note: i + 1, lyric: lyrics[k].to_owned() });
             }
             notes.push(SungNote { midi: p.notes[i].midi, beats: len, syl });
         }

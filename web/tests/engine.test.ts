@@ -17,6 +17,17 @@ describe("engine", () => {
     expect(a.notes.slice(0, 3).map((n) => n.pinyin)).toEqual(["chang2", "ting2", "wai4"]);
   });
 
+  test("analysis warnings identify the lane or note for translation", () => {
+    const warnings = studio.analyze({
+      ...demo, notes: [{ start: 0, len: 1, midi: 60, lyric: "🦊" }],
+      laneStrokes: { obsolete: [] },
+    }).warnings;
+    expect(warnings).toEqual([
+      { code: "unknownLane", id: "obsolete" },
+      { code: "unreadNote", note: 1, lyric: "🦊" },
+    ]);
+  });
+
   test("a phrase renders, the same every time", () => {
     const req = JSON.stringify(studio.analyze(demo).phrases[0].request);
     const t = performance.now();

@@ -4,33 +4,40 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
-    <title>CHIMERA Studio · 物理建模歌声编辑器</title>
+    <title data-msg="pageTitle"></title>
   </head>
   <body>
     <header>
       <strong class="brand">CHIMERA Studio</strong>
+      <select id="language" data-aria="language">
+        <option value="zh-CN" lang="zh-CN">简体中文</option>
+        <option value="en" lang="en">English</option>
+        <option value="ja" lang="ja">日本語</option>
+        <option value="ko" lang="ko">한국어</option>
+        <option value="ru" lang="ru">Русский</option>
+      </select>
       <span class="sep"></span>
       <label>BPM <input id="bpm" type="number" min="30" max="300" step="1" /></label>
-      <label>拍号 <select id="meter"></select></label>
+      <label><span data-msg="meter"></span> <select id="meter"></select></label>
       <span class="sep"></span>
-      <button id="fill" title="填词（Ctrl+L）">填词</button>
-      <button id="demo">示例</button>
-      <button id="file-menu-trigger" popovertarget="file-menu">文件 <span aria-hidden="true">▾</span></button>
+      <button id="fill" data-tip="fillTip" data-msg="fill"></button>
+      <button id="demo" data-msg="demo"></button>
+      <button id="file-menu-trigger" popovertarget="file-menu"><span data-msg="file"></span> <span aria-hidden="true">▾</span></button>
       <div id="file-menu" popover>
-        <button id="new" popovertarget="file-menu" popovertargetaction="hide">新建</button>
-        <button id="open" popovertarget="file-menu" popovertargetaction="hide">打开</button>
-        <button id="save" popovertarget="file-menu" popovertargetaction="hide">保存</button>
-        <button id="export" popovertarget="file-menu" popovertargetaction="hide">导出 WAV</button>
+        <button id="new" popovertarget="file-menu" popovertargetaction="hide" data-msg="newProject"></button>
+        <button id="open" popovertarget="file-menu" popovertargetaction="hide" data-msg="open"></button>
+        <button id="save" popovertarget="file-menu" popovertargetaction="hide" data-msg="save"></button>
+        <button id="export" popovertarget="file-menu" popovertargetaction="hide" data-msg="exportWav"></button>
       </div>
       <input id="file" type="file" accept=".json,application/json" hidden />
       <span class="sep"></span>
-      <label title="0 男声 … 1 女声">性别 <input id="female" type="number" min="0" max="1" step="0.1" /></label>
-      <label title="0 成人 … 1 童声">童声 <input id="child" type="number" min="0" max="1" step="0.1" /></label>
-      <label title="肺压（cmH₂O），整体力度">气压 <input id="pressure" type="number" min="3" max="16" step="0.5" /></label>
-      <label>张力 <input id="tension" type="number" min="0" max="1" step="0.05" /></label>
-      <label>气声 <input id="breath" type="number" min="0" max="1" step="0.05" /></label>
-      <label>明亮度 <input id="bright" type="number" min="0" max="1" step="0.05" /></label>
-      <label title="抖动、粗糙">粗糙 <input id="rough" type="number" min="0" max="1" step="0.05" /></label>
+      <label data-tip="genderTip"><span data-msg="gender"></span> <input id="female" type="number" min="0" max="1" step="0.1" /></label>
+      <label data-tip="childTip"><span data-msg="child"></span> <input id="child" type="number" min="0" max="1" step="0.1" /></label>
+      <label data-tip="pressureTip"><span data-msg="pressure"></span> <input id="pressure" type="number" min="3" max="16" step="0.5" /></label>
+      <label><span data-msg="tension"></span> <input id="tension" type="number" min="0" max="1" step="0.05" /></label>
+      <label><span data-msg="breath"></span> <input id="breath" type="number" min="0" max="1" step="0.05" /></label>
+      <label><span data-msg="bright"></span> <input id="bright" type="number" min="0" max="1" step="0.05" /></label>
+      <label data-tip="roughTip"><span data-msg="rough"></span> <input id="rough" type="number" min="0" max="1" step="0.05" /></label>
       <span id="status"></span>
     </header>
     <main>
@@ -40,26 +47,26 @@
       </div>
       <div id="lanes" class="lanes-bar">
         <div class="lane-tools">
-          <span class="group">光标</span>
-          <button data-tool="lyric" class="on" title="双击空白处添加四分音符，第二下按住拖动可改长度。拖动音符移动，拖右缘改长度，拖空白处框选。Shift+点击连续选择，Ctrl/Cmd+点击逐个加选或取消">歌词</button>
-          <button data-tool="pitch" title="在钢琴卷帘上直接画音高曲线：线的高度就是实际音高">音高</button>
+          <span class="group" data-msg="cursor"></span>
+          <button data-tool="lyric" class="on" data-tip="lyricTip" data-msg="lyric"></button>
+          <button data-tool="pitch" data-tip="pitchTip" data-msg="pitch"></button>
         </div>
         <div id="lane-parameters" class="lane-parameters"></div>
       </div>
       <canvas id="lane"></canvas>
     </main>
-    <footer id="editor-hint">空格播放或停止 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做</footer>
+    <footer id="editor-hint" data-msg="defaultHint"></footer>
     <dialog id="fill-dialog">
-      <p>从时间最早的选中音符开始填词。没有选中音符时，从第一个音符开始。<code>-</code> 表示延长上一个字的元音。</p>
-      <label>分割方式
+      <p data-msg="fillHelp"></p>
+      <label><span data-msg="split"></span>
         <select id="fill-mode">
-          <option value="auto">自动（汉字逐字，拼音整词）</option>
-          <option value="space">按空格分割</option>
-          <option value="character">按字符分割</option>
+          <option value="auto" data-msg="auto"></option>
+          <option value="space" data-msg="space"></option>
+          <option value="character" data-msg="character"></option>
         </select>
       </label>
-      <textarea id="fill-text" aria-label="歌词" autofocus rows="5" placeholder="长亭外，古道边，芳草碧连天"></textarea>
-      <div class="buttons"><button id="fill-cancel">取消</button><button id="fill-ok" class="primary">填入</button></div>
+      <textarea id="fill-text" data-aria="lyric" autofocus rows="5" data-placeholder="sample"></textarea>
+      <div class="buttons"><button id="fill-cancel" data-msg="cancel"></button><button id="fill-ok" class="primary" data-msg="apply"></button></div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

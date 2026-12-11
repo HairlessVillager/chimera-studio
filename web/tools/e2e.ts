@@ -10,7 +10,7 @@ import { chromium } from "playwright-core";
 const url = process.argv[2] ?? "http://127.0.0.1:5319/";
 const shot = process.argv[3] ?? "/tmp/studio-e2e.png";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--autoplay-policy=no-user-gesture-required"] });
-const page = await browser.newPage({ viewport: { width: 1400, height: 820 } });
+const page = await browser.newPage({ locale: "en-US", viewport: { width: 1400, height: 820 } });
 const errors: string[] = [];
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("pageerror", (e) => errors.push(String(e)));
@@ -26,7 +26,7 @@ const waitRendered = async (what: string, ms = 60000) => {
   const t = Date.now();
   while (Date.now() - t < ms) {
     const s = (await status()) ?? "";
-    if (/^已渲染/.test(s)) return { s, secs: (Date.now() - t) / 1000 };
+    if (await page.locator('#status[data-state="rendered"]').count()) return { s, secs: (Date.now() - t) / 1000 };
     await page.waitForTimeout(100);
   }
   return fail(`${what}: still "${await status()}"`);
@@ -39,6 +39,29 @@ const first = await waitRendered("first render");
 const demo = JSON.parse(readFileSync(new URL("../public/demo.json", import.meta.url), "utf8"));
 const loaded = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!));
 deepStrictEqual(loaded, demo);
+const language = page.locator("#language");
+deepStrictEqual(await page.locator("html").getAttribute("lang"), "en");
+deepStrictEqual(await status(), "Rendered 10 phrases");
+deepStrictEqual(await page.locator("[data-lane=jaw]").textContent(), "Jaw opening");
+await page.click("#fill");
+deepStrictEqual(await page.locator("#fill-text").getAttribute("aria-label"), "Lyrics");
+deepStrictEqual(await page.locator("#fill-mode option:checked").textContent(), "Automatic (Chinese characters or whole pinyin syllables)");
+await page.click("#fill-cancel");
+for (const [locale, lyrics, jaw, progress] of [
+  ["ja", "歌詞", "顎の開き", "10フレーズのレンダリング完了"],
+  ["ko", "가사", "턱 벌림", "프레이즈 10개 렌더링 완료"],
+  ["ru", "Текст песни", "Раскрытие челюсти", "Готово: 10 фраз"],
+]) {
+  await language.selectOption(locale);
+  deepStrictEqual(await page.locator("html").getAttribute("lang"), locale);
+  deepStrictEqual(await page.locator("#fill-text").getAttribute("aria-label"), lyrics);
+  deepStrictEqual(await page.locator("[data-lane=jaw]").textContent(), jaw);
+  deepStrictEqual(await status(), progress);
+}
+await language.selectOption("zh-CN");
+deepStrictEqual(await status(), "已渲染 10 句");
+deepStrictEqual(await page.locator("[data-lane=jaw]").textContent(), "开口（下巴）");
+deepStrictEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!)), demo);
 console.log(`demo: ${first!.s} in ${first!.secs.toFixed(1)} s`);
 if (await page.locator("header :is(#rewind, #play, #undo, #redo)").count()) {
   await fail("removed controls are still in the header");
@@ -58,16 +81,19 @@ for (let b = 2; b <= 6; b += 0.25) await page.mouse.move(bx(b), box.y + box.heig
 await page.mouse.up();
 await page.waitForTimeout(250);
 const during = (await status()) ?? "";
-if (!/渲染中 9\/10/.test(during)) await fail(`a stroke over line 1 should re-render it alone: "${during}"`);
+if (!await page.locator('#status[data-state="rendering"][data-done="9"][data-total="10"]').count()) await fail(`a stroke over line 1 should re-render it alone: "${during}"`);
 const second = await waitRendered("after a stroke");
 console.log(`stroke on line 1: "${during}" → ${second!.s} in ${second!.secs.toFixed(1)} s`);
 // Lift the pen, then draw backwards in the same parameter lane.
+const jawStrokes = () => page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).laneStrokes.jaw as [number, number][][]);
+const firstJawStroke = (await jawStrokes()).at(-1)!;
 await page.mouse.move(bx(8), box.y + box.height * 0.7);
 await page.mouse.down();
 await page.mouse.move(bx(7), box.y + box.height * 0.65);
 await page.mouse.up();
-const jaw = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).laneStrokes.jaw as [number, number][][]);
-if (jaw.length !== demo.laneStrokes.jaw.length + 2 || jaw.at(-2)!.at(-1)![0] >= jaw.at(-1)![0][0]) await fail("parameter strokes joined across a gap");
+const jaw = await jawStrokes();
+if (!jaw.some(s => JSON.stringify(s) === JSON.stringify(firstJawStroke)) ||
+    jaw.at(-1)!.length < 2 || firstJawStroke.at(-1)![0] >= jaw.at(-1)![0][0]) await fail("parameter strokes joined across a gap");
 
 // a new note in the empty space before the first line
 await page.mouse.dblclick(roll.x + KEYS + 1.5 * PX, roll.y + RULER + 8 * ROW + ROW / 2);
@@ -75,6 +101,10 @@ await page.waitForTimeout(300);
 const n = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).notes.length);
 if (n !== demo.notes.length + 1) await fail(`double-click added no note (${n} notes)`);
 await waitRendered("after adding a note");
+
+// Changing language preserves the selected note and its lyrics.
+await language.selectOption("en");
+if (!(await page.locator("#editor-hint").textContent())?.includes("Enter to edit lyrics")) await fail("lost selection on language change");
 
 // lyric edit through the input
 await page.keyboard.press("Enter");
@@ -142,6 +172,9 @@ const audio = await page.evaluateHandle(() => {
 });
 await page.keyboard.press("Space");
 if (!(await audio.jsonValue()).started) await fail("Space didn't start playback");
+const playing = await audio.jsonValue();
+await language.selectOption("zh-CN");
+deepStrictEqual(await audio.jsonValue(), playing);
 await page.keyboard.press("Space");
 if (!(await audio.jsonValue()).stopped) await fail("Space didn't stop playback");
 
@@ -157,6 +190,10 @@ await page.evaluate(() => {
 });
 await page.reload();
 await waitRendered("sustained C4");
+deepStrictEqual(await language.inputValue(), "zh-CN");
+deepStrictEqual(await status(), "已渲染 1 句");
+await language.selectOption("en");
+deepStrictEqual(await status(), "Rendered 1 phrase");
 await page.click('#lanes button[data-lane="pitch"]');
 const played = await page.evaluateHandle(() => {
   const measurement = { hz: 0 };

@@ -1,3 +1,5 @@
+import type { LaneId } from "./i18n.ts";
+
 /** The project the editor edits, and the analysis/render results it gets back from the engine. */
 
 export interface Note {
@@ -72,7 +74,7 @@ export interface PhraseJob {
 export interface Analysis {
   phrases: PhraseJob[];
   notes: NoteInfo[];
-  warnings: string[];
+  warnings: ({ code: "unknownLane"; id: string } | { code: "unreadNote"; note: number; lyric: string })[];
 }
 
 export interface PlannedSegment {
@@ -115,16 +117,14 @@ export const ARTIC_RANGE: Record<(typeof ARTIC_KEYS)[number], [number, number]> 
  * `lo..hi` is the value range the panel draws, and the engine is told the same values.
  */
 export interface Lane {
-  id: string;
-  label: string;
-  hint: string;
+  id: LaneId;
   unit: string;
   /** the panel's display range (cents from the note for pitch) */
   lo: number;
   hi: number;
   /** decimals shown */
   digits: number;
-  group: "常规" | "发音器官";
+  group: "general" | "articulators";
   /**
    * The default value drawn as the blue line where it is a constant (the voice settings); lanes
    * whose default comes from the plan read it from the render instead.
@@ -133,35 +133,35 @@ export interface Lane {
 }
 
 /** An articulator lane: its value is the target position of the articulator, in engine units. */
-function artic(id: (typeof ARTIC_KEYS)[number], label: string, hint: string, unit = "cm"): Lane {
+function artic(id: LaneId & (typeof ARTIC_KEYS)[number], unit = "cm"): Lane {
   const [lo, hi] = ARTIC_RANGE[id];
-  return { id, label, hint, unit, lo, hi, digits: 2, group: "发音器官" };
+  return { id, unit, lo, hi, digits: 2, group: "articulators" };
 }
 
 export const LANES: Lane[] = [
   {
-    id: "pitch", label: "音高偏移", hint: "0 是当前音符的音高，正值升高，负值降低", unit: "音分", lo: -200, hi: 200, digits: 0, group: "常规",
+    id: "pitch", unit: "cents", lo: -200, hi: 200, digits: 0, group: "general",
   },
-  { id: "pressure", label: "气压", hint: "绝对肺压（cmH₂O）", unit: "cmH₂O", lo: 0, hi: 30, digits: 1, group: "常规", default: (v) => v.pressure },
-  { id: "tension", label: "张力", hint: "绝对张力（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常规", default: (v) => v.tension },
-  { id: "breathiness", label: "气声", hint: "绝对气声（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常规", default: (v) => v.breathiness },
-  { id: "brightness", label: "明亮度", hint: "绝对明亮度（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常规", default: (v) => v.brightness },
-  { id: "vibrato", label: "颤音幅度", hint: "绝对深度（音分），0 = 不颤", unit: "音分", lo: 0, hi: 150, digits: 0, group: "常规", default: () => 0 },
-  { id: "vibratoRate", label: "颤音频率", hint: "绝对速度（Hz）", unit: "Hz", lo: 2, hi: 7, digits: 1, group: "常规", default: () => 4 },
-  artic("jaw", "开口（下巴）", "下巴的目标位置（大 = 张开）"),
-  artic("lipAp", "唇开合", "唇开合的目标位置（大 = 张）"),
-  artic("lipProt", "唇前突", "唇前突的目标位置（大 = 噘嘴）"),
-  artic("lipWidth", "唇展", "唇展的目标位置（大 = 咧开）", ""),
-  artic("tbX", "舌位前后", "舌位前后的目标位置（大 = 前）"),
-  artic("tbY", "舌位高低", "舌位高低的目标位置（大 = 高）"),
-  artic("ttX", "舌尖前后", "舌尖前后的目标位置（只在辅音摆放舌尖时生效）"),
-  artic("ttY", "舌尖高低", "舌尖高低的目标位置（只在辅音摆放舌尖时生效）"),
-  artic("ttCurl", "卷舌", "卷舌的目标位置（大 = 卷）", ""),
-  artic("root", "舌根", "舌根的目标位置（大 = 前推）"),
-  artic("velum", "鼻音（软腭）", "软腭的目标位置（大 = 鼻音多）", "cm²"),
-  artic("larynx", "喉位", "喉位的目标位置（大 = 升高）"),
-  artic("epilarynx", "会厌收紧", "会厌收紧的目标位置（大 = 更紧）", ""),
-  artic("ventricular", "室带", "室带的目标位置（大 = 沙哑、嘶吼）", ""),
+  { id: "pressure", unit: "cmH₂O", lo: 0, hi: 30, digits: 1, group: "general", default: (v) => v.pressure },
+  { id: "tension", unit: "", lo: 0, hi: 1, digits: 2, group: "general", default: (v) => v.tension },
+  { id: "breathiness", unit: "", lo: 0, hi: 1, digits: 2, group: "general", default: (v) => v.breathiness },
+  { id: "brightness", unit: "", lo: 0, hi: 1, digits: 2, group: "general", default: (v) => v.brightness },
+  { id: "vibrato", unit: "cents", lo: 0, hi: 150, digits: 0, group: "general", default: () => 0 },
+  { id: "vibratoRate", unit: "Hz", lo: 2, hi: 7, digits: 1, group: "general", default: () => 4 },
+  artic("jaw"),
+  artic("lipAp"),
+  artic("lipProt"),
+  artic("lipWidth", ""),
+  artic("tbX"),
+  artic("tbY"),
+  artic("ttX"),
+  artic("ttY"),
+  artic("ttCurl", ""),
+  artic("root"),
+  artic("velum", "cm²"),
+  artic("larynx"),
+  artic("epilarynx", ""),
+  artic("ventricular", ""),
 ];
 
 export function lane(id: string): Lane {
