@@ -24,7 +24,7 @@ git -C chimera-vocal-synth describe --tags
 
 父仓库里的 `chimera-vocal-synth` 不是普通文件，而是一个 **gitlink**（只记录 commit SHA），
 所以"用的是哪个上游版本"写在 git 历史里，不靠文档同步。当前固定的是上游 `main` 上的
-`30f0e93`（`plugin-v0.2.1-83-g30f0e93`，crate 版本 0.2.1）。
+`f462be2`（`plugin-v0.2.3-7-gf462be2`，crate 版本 0.2.3）。
 
 `.gitmodules` 里设置了 `branch = main`，含义是 `git submodule update --remote` 跟上游 `main` 走；
 submodule 本身仍然只在你自己执行这条命令时才动。
