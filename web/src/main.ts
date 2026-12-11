@@ -124,30 +124,47 @@ function step(from: string[], to: string[]): void {
 
 // ------------------------------------------------------------ playback
 
-function play(): void {
+function play(from = playhead): void {
   playbackRequested = !renderer.playbackReady;
-  if (playbackRequested) return;
-  const { samples, origin } = renderer.mix(FS);
-  player.play(samples, origin, playhead);
+  if (playbackRequested) {
+    updateStatus();
+    return;
+  }
+  const phrases = renderer.analysis!.phrases.map((p, i) => ({ start: p.start, plan: renderer.previews[i].live }));
+  void player.play(renderer.module, phrases, project.body, from);
+  updateStatus();
 }
 
 function stop(): void {
   playbackRequested = false;
   if (player.playing) playhead = player.position();
   player.stop();
+  updateStatus();
   editor.invalidate();
 }
 
 player.onEnded = () => {
   playbackRequested = false;
+  updateStatus();
   playhead = 0;
   editor.invalidate();
 };
 
 function toggle(): void {
   if (player.playing || playbackRequested) stop();
-  else play();
+  else {
+    if (!renderer.playbackReady) void player.prepare().catch(error => player.onError(String(error)));
+    play();
+  }
 }
+
+$("play").onclick = toggle;
+player.onPitch = (i, time, hz, voicing) => renderer.recordPitch(i, time, hz, voicing);
+player.onError = message => {
+  playbackRequested = false;
+  renderer.error = message;
+  updateStatus();
+};
 
 // ------------------------------------------------------------ controls
 
@@ -243,11 +260,9 @@ $<HTMLInputElement>("file").addEventListener("change", async (e) => {
   }
   (e.target as HTMLInputElement).value = "";
 });
-$("export").onclick = () => {
-  const { done, total } = renderer.progress();
-  if (done < total && !confirm(strings.exportPartial(total - done))) return;
-  const { samples } = renderer.mix(FS);
-  download(wav(samples), "song.wav");
+$("export").onclick = async () => {
+  const samples = await renderer.exportSong(FS);
+  if (samples) download(wav(samples), "song.wav");
 };
 
 function download(blob: Blob, name: string): void {
@@ -355,26 +370,28 @@ function updateStatus(): void {
   const { done, total } = renderer.progress();
   el.dataset.done = String(done);
   el.dataset.total = String(total);
+  $("play").textContent = player.playing || playbackRequested ? strings.pause : strings.play;
+  $<HTMLButtonElement>("play").disabled = engineState !== "ready" || !project.notes.length;
+  $<HTMLButtonElement>("export").disabled = !renderer.playbackReady || !total || renderer.exporting;
   if (engineState !== "ready") {
     el.dataset.state = engineState;
     el.textContent = engineState === "failed" ? strings.engineFailed(engineError) : strings.loading;
   } else if (renderer.error) {
     el.dataset.state = "failed";
     el.textContent = strings.renderFailed(renderer.error);
-  } else if (done < total) {
+  } else if (renderer.exporting) {
     el.dataset.state = "rendering";
     el.textContent = strings.rendering(done, total, renderer.threads);
   } else {
-    el.dataset.state = total ? "rendered" : "empty";
-    el.textContent = total ? strings.rendered(total) : strings.empty;
+    el.dataset.state = renderer.playbackReady ? (total ? "ready" : "empty") : "analyzing";
+    el.textContent = !renderer.playbackReady ? strings.planning : total ? strings.previewReady : strings.empty;
   }
 }
 
 renderer.onChange = () => {
   if (renderer.error) playbackRequested = false;
   if (playbackRequested && renderer.playbackReady) {
-    if (player.playing) playhead = player.position();
-    play();
+    play(player.playing ? player.position() : playhead);
   }
   updateStatus();
   syncControls();

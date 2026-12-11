@@ -1,14 +1,14 @@
 /**
- * Smoke test of the built site in Chromium: it loads, renders the demo, edits re-render only what
- * they touch, and nothing errors. `bun run build && bun run preview`, then
+ * Smoke test of the built site in Chromium: edits prepare the score, playback streams audio,
+ * and export synthesizes the entire song. Run `bun run build`, then
  * `bun tools/e2e.ts [url] [screenshot.png]`.
  */
 import { deepStrictEqual } from "node:assert";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 
-const url = process.argv[2] ?? "http://127.0.0.1:5319/";
-const shot = process.argv[3] ?? "/tmp/studio-e2e.png";
+const url = process.argv[2] ?? "https://studio.test/";
+const shot = process.argv[3] ?? (process.env.TEMP ?? "/tmp") + "/studio-e2e.png";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--autoplay-policy=no-user-gesture-required"] });
 const page = await browser.newPage({ locale: "en-US", viewport: { width: 1400, height: 820 } });
 const errors: string[] = [];
@@ -22,35 +22,55 @@ const fail = async (msg: string) => {
   process.exit(1);
 };
 const status = () => page.locator("#status").textContent();
-const waitRendered = async (what: string, ms = 60000) => {
+const waitReady = async (what: string, ms = 60000) => {
   const t = Date.now();
   while (Date.now() - t < ms) {
     const s = (await status()) ?? "";
-    if (await page.locator('#status[data-state="rendered"]').count()) return { s, secs: (Date.now() - t) / 1000 };
+    if (await page.locator('#status[data-state="ready"]').count()) return { s, secs: (Date.now() - t) / 1000 };
     await page.waitForTimeout(100);
   }
   return fail(`${what}: still "${await status()}"`);
 };
 
+if (!process.argv[2]) {
+  const root = new URL("../dist/", import.meta.url);
+  // Chromium loads worklet scripts outside Playwright's request interception.
+  // Supply the exact built module as a blob in this server-free fixture.
+  await page.addInitScript(() => {
+    const add = Worklet.prototype.addModule;
+    Worklet.prototype.addModule = async function(url, options) {
+      const blob = URL.createObjectURL(await (await fetch(url)).blob());
+      try { await add.call(this, blob, options); }
+      finally { URL.revokeObjectURL(blob); }
+    };
+  });
+  const mime: Record<string, string> = { js: "text/javascript", css: "text/css", html: "text/html", wasm: "application/wasm", json: "application/json" };
+  await page.context().route("https://studio.test/**", async route => {
+    const pathname = new URL(route.request().url()).pathname.slice(1) || "index.html";
+    const file = new URL(pathname, root);
+    if (!file.href.startsWith(root.href)) return route.abort();
+    await route.fulfill({ body: readFileSync(file), contentType: mime[pathname.split(".").pop()!] ?? "application/octet-stream" });
+  });
+}
 await page.goto(url);
 await page.evaluate(() => localStorage.clear());
 await page.reload();
-const first = await waitRendered("first render");
+const first = await waitReady("first render");
 const demo = JSON.parse(readFileSync(new URL("../public/demo.json", import.meta.url), "utf8"));
 const loaded = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!));
 deepStrictEqual(loaded, demo);
 const language = page.locator("#language");
 deepStrictEqual(await page.locator("html").getAttribute("lang"), "en");
-deepStrictEqual(await status(), "Rendered 10 phrases");
+deepStrictEqual(await status(), "Ready to play");
 deepStrictEqual(await page.locator("[data-lane=jaw]").textContent(), "Jaw opening");
 await page.click("#fill");
 deepStrictEqual(await page.locator("#fill-text").getAttribute("aria-label"), "Lyrics");
-deepStrictEqual(await page.locator("#fill-mode option:checked").textContent(), "Automatic (Chinese characters or whole pinyin syllables)");
+deepStrictEqual(await page.locator("#fill-mode option:checked").textContent(), "Automatic (by script)");
 await page.click("#fill-cancel");
 for (const [locale, lyrics, jaw, progress] of [
-  ["ja", "歌詞", "顎の開き", "10フレーズのレンダリング完了"],
-  ["ko", "가사", "턱 벌림", "프레이즈 10개 렌더링 완료"],
-  ["ru", "Текст песни", "Раскрытие челюсти", "Готово: 10 фраз"],
+  ["ja", "歌詞", "顎の開き", "再生できます"],
+  ["ko", "가사", "턱 벌림", "재생 준비 완료"],
+  ["ru", "Текст песни", "Раскрытие челюсти", "Готово к прослушиванию"],
 ]) {
   await language.selectOption(locale);
   deepStrictEqual(await page.locator("html").getAttribute("lang"), locale);
@@ -59,15 +79,15 @@ for (const [locale, lyrics, jaw, progress] of [
   deepStrictEqual(await status(), progress);
 }
 await language.selectOption("zh-CN");
-deepStrictEqual(await status(), "已渲染 10 句");
+deepStrictEqual(await status(), "可实时试听");
 deepStrictEqual(await page.locator("[data-lane=jaw]").textContent(), "开口（下巴）");
 deepStrictEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!)), demo);
 console.log(`demo: ${first!.s} in ${first!.secs.toFixed(1)} s`);
-if (await page.locator("header :is(#rewind, #play, #undo, #redo)").count()) {
+if (await page.locator("header :is(#rewind, #undo, #redo)").count()) {
   await fail("removed controls are still in the header");
 }
 
-// a lane stroke over the first line re-renders that line only
+// Drawing a lane updates the plan without synthesizing audio.
 await page.click('#lanes button[data-lane="jaw"]');
 const lane = page.locator("#lane");
 const box = (await lane.boundingBox())!;
@@ -80,10 +100,8 @@ await page.mouse.down();
 for (let b = 2; b <= 6; b += 0.25) await page.mouse.move(bx(b), box.y + box.height * 0.3);
 await page.mouse.up();
 await page.waitForTimeout(250);
-const during = (await status()) ?? "";
-if (!await page.locator('#status[data-state="rendering"][data-done="9"][data-total="10"]').count()) await fail(`a stroke over line 1 should re-render it alone: "${during}"`);
-const second = await waitRendered("after a stroke");
-console.log(`stroke on line 1: "${during}" → ${second!.s} in ${second!.secs.toFixed(1)} s`);
+await waitReady("after a stroke");
+deepStrictEqual(await page.locator("#status").getAttribute("data-done"), "0");
 // Lift the pen, then draw backwards in the same parameter lane.
 const jawStrokes = () => page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).laneStrokes.jaw as [number, number][][]);
 const firstJawStroke = (await jawStrokes()).at(-1)!;
@@ -100,7 +118,7 @@ await page.mouse.dblclick(roll.x + KEYS + 1.5 * PX, roll.y + RULER + 8 * ROW + R
 await page.waitForTimeout(300);
 const n = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).notes.length);
 if (n !== demo.notes.length + 1) await fail(`double-click added no note (${n} notes)`);
-await waitRendered("after adding a note");
+await waitReady("after adding a note");
 
 // Changing language preserves the selected note and its lyrics.
 await language.selectOption("en");
@@ -117,7 +135,7 @@ await page.keyboard.press("Control+z");
 await page.waitForTimeout(300);
 const m = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).notes.length);
 if (m !== demo.notes.length) await fail(`undo left ${m} notes`);
-await waitRendered("after undo");
+await waitReady("after undo");
 
 // the pitch cursor draws the pitch curve on the roll itself (over 外, beats 6..7.5, midi 72)
 await page.click('#lanes button[data-tool="pitch"]');
@@ -153,30 +171,15 @@ if (!strokes.some(s => JSON.stringify(s) === JSON.stringify(firstStroke)) ||
     secondStroke.length < 2 || secondStroke[0][0] <= firstStroke.at(-1)![0]) {
   await fail("two separate pitch strokes were joined");
 }
-await waitRendered("after a pitch stroke");
+await waitReady("after a pitch stroke");
 await page.click('#lanes button[data-tool="lyric"]');
 
-// Space starts and stops playback without a toolbar button.
-const audio = await page.evaluateHandle(() => {
-  const calls = { started: 0, stopped: 0 };
-  const { start, stop } = AudioBufferSourceNode.prototype;
-  AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
-    start.apply(this, args);
-    calls.started++;
-  };
-  AudioBufferSourceNode.prototype.stop = function (...args: Parameters<typeof stop>) {
-    stop.apply(this, args);
-    calls.stopped++;
-  };
-  return calls;
-});
-await page.keyboard.press("Space");
-if (!(await audio.jsonValue()).started) await fail("Space didn't start playback");
-const playing = await audio.jsonValue();
+await page.click("#play");
+deepStrictEqual(await page.locator("#play").textContent(), "Pause");
 await language.selectOption("zh-CN");
-deepStrictEqual(await audio.jsonValue(), playing);
-await page.keyboard.press("Space");
-if (!(await audio.jsonValue()).stopped) await fail("Space didn't stop playback");
+deepStrictEqual(await page.locator("#play").textContent(), "暂停");
+await page.click("#play");
+deepStrictEqual(await page.locator("#play").textContent(), "播放");
 
 await page.screenshot({ path: shot });
 
@@ -185,38 +188,49 @@ await page.screenshot({ path: shot });
 await page.evaluate(() => {
   const key = "chimera-studio:project";
   const p = JSON.parse(localStorage.getItem(key)!);
-  Object.assign(p, { bpm: 60, notes: [{ start: 0, len: 3, midi: 60, lyric: "啊" }], curves: {}, pitchStrokes: [], laneStrokes: {} });
+  Object.assign(p, { bpm: 60, notes: [{ start: 0, len: 3, midi: 60, lyric: "啊" }, { start: 4, len: 1, midi: 67, lyric: "啊" }], curves: {}, pitchStrokes: [], laneStrokes: {} });
   localStorage.setItem(key, JSON.stringify(p));
 });
 await page.reload();
-await waitRendered("sustained C4");
+await waitReady("sustained C4");
 deepStrictEqual(await language.inputValue(), "zh-CN");
-deepStrictEqual(await status(), "已渲染 1 句");
+deepStrictEqual(await status(), "可实时试听");
 await language.selectOption("en");
-deepStrictEqual(await status(), "Rendered 1 phrase");
+deepStrictEqual(await status(), "Ready to play");
 await page.click('#lanes button[data-lane="pitch"]');
 const played = await page.evaluateHandle(() => {
-  const measurement = { hz: 0 };
-  const start = AudioBufferSourceNode.prototype.start;
-  AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
-    start.apply(this, args);
-    const buffer = this.buffer!;
-    const samples = buffer.getChannelData(0);
-    const at = Math.floor(buffer.sampleRate * 1.5);
-    let best = -Infinity;
-    for (let lag = Math.floor(buffer.sampleRate / 330); lag <= buffer.sampleRate / 240; lag++) {
-      let dot = 0, energy = 0;
-      for (let i = at; i < at + 2048; i++) {
-        dot += samples[i] * samples[i + lag];
-        energy += samples[i + lag] ** 2;
+  const measurement = { hz: 0, starts: 0 };
+  const connect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (this: AudioNode, ...args: any[]) {
+    const result = Reflect.apply(connect, this, args);
+    if (!(this instanceof AudioWorkletNode)) return result;
+    const second = ++measurement.starts === 2;
+    const analyser = this.context.createAnalyser();
+    analyser.fftSize = 4096;
+    Reflect.apply(connect, this, [analyser]);
+    const samples = new Float32Array(analyser.fftSize);
+    const timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(samples);
+      let best = 0;
+      let bestHz = 0;
+      for (let lag = second ? 110 : 145; lag <= (second ? 138 : 200); lag++) {
+        let dot = 0, energy = 0, base = 0;
+        for (let i = 0; i < 2048; i++) {
+          dot += samples[i] * samples[i + lag];
+          energy += samples[i + lag] ** 2;
+          base += samples[i] ** 2;
+        }
+        const score = dot / Math.sqrt(energy * base);
+        if (base > 0.001 && score > best) {
+          best = score;
+          bestHz = analyser.context.sampleRate / lag;
+        }
       }
-      const score = dot / Math.sqrt(energy);
-      if (score > best) {
-        best = score;
-        measurement.hz = buffer.sampleRate / lag;
-      }
-    }
-  };
+      if (best > 0.97) measurement.hz = bestHz;
+      if (Math.abs(measurement.hz - (second ? 392 : 293.66)) <= 5) clearInterval(timer);
+    }, 25);
+    return result;
+  } as typeof connect;
   return measurement;
 });
 const pitchBox = (await lane.boundingBox())!;
@@ -224,11 +238,26 @@ await page.mouse.move(pitchBox.x + KEYS + PX * 0.25, pitchBox.y + 10);
 await page.mouse.down();
 await page.mouse.move(pitchBox.x + KEYS + PX * 2.75, pitchBox.y + 10, { steps: 5 });
 await page.mouse.up();
+const pressed = Date.now();
 await page.keyboard.press("Space");
-await page.waitForFunction(m => m.hz > 0, played);
+await page.waitForFunction(m => Math.abs(m.hz - 293.66) <= 5, played, { timeout: 8000 }).catch(async () =>
+  fail(`live pitch ${JSON.stringify(await played.jsonValue())}, status ${await status()}, transport ${await page.locator("#play").textContent()}`));
 const { hz } = await played.jsonValue();
 if (Math.abs(hz - 293.66) > 5) await fail(`+200 cents on C4 played ${hz} Hz; expected D4`);
-console.log(`pitch lane +200 cents: playback measured ${hz.toFixed(1)} Hz`);
+console.log(`pitch lane +200 cents: playback measured ${hz.toFixed(1)} Hz after ${Date.now() - pressed} ms (includes score update and pitch glide)`);
+deepStrictEqual(await page.locator("#status").getAttribute("data-done"), "0");
+// Seek directly into the second vowel while the first phrase is playing.
+await page.mouse.click(roll.x + KEYS + 4.3 * PX, roll.y + 5);
+await page.waitForFunction(m => m.starts === 2 && Math.abs(m.hz - 392) <= 5, played, { timeout: 5000 });
+await page.waitForFunction(() => document.getElementById("play")?.textContent === "Play");
+await page.click("#file-menu-trigger");
+const downloading = page.waitForEvent("download");
+await page.click("#export");
+const bytes = readFileSync((await (await downloading).path())!);
+deepStrictEqual(bytes.toString("ascii", 0, 4), "RIFF");
+if (bytes.readUInt32LE(40) < 5 * 48000 * 2) await fail("incomplete WAV");
+const tail = new Int16Array(bytes.buffer, bytes.byteOffset + 44 + 48000 * 9, 24000);
+if (!tail.some(sample => Math.abs(sample) > 100)) await fail("second phrase is silent");
 if (errors.length) await fail(`console errors`);
 console.log(`ok, screenshot ${shot}`);
 await browser.close();

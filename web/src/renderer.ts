@@ -4,17 +4,20 @@
  * from silence), so an edit re-renders only the phrases it changed.
  */
 import type { Analysis, Project, Rendered } from "./model.ts";
+import type { Studio } from "./wasm.ts";
 import type { ToWorker } from "./worker.ts";
 
 type FromWorker =
   | { type: "ready" }
-  | { type: "analysis"; id: number; analysis: Analysis }
+  | { type: "analysis"; id: number; analysis: Analysis; previews: ReturnType<Studio["preview"]>[] }
   | { type: "rendered"; id: number; result: Rendered }
   | { type: "error"; id: number; message: string };
 
 interface Job {
   key: string;
   id: number;
+  resolve: (r: Rendered) => void;
+  reject: (error: Error) => void;
 }
 
 const CACHE_LIMIT = 96;
@@ -24,9 +27,13 @@ export class Renderer {
   /** each phrase's request, as JSON (its cache key) */
   private keys: string[] = [];
   private cache = new Map<string, Rendered>();
-  /** the last render shown for each phrase: the default line stays while a re-render runs */
-  private shown: (Rendered | undefined)[] = [];
-  private pending = new Set<string>();
+  /** Plans and reference curves, available before any audio has been rendered. */
+  previews: ReturnType<Studio["preview"]>[] = [];
+  private traces = new Map<string, Pick<Rendered, "f0" | "voicing" | "rate">>();
+  module!: WebAssembly.Module;
+  exporting = false;
+  private exportKeys: string[] = [];
+
   private queue: Job[] = [];
   private analyst!: Worker;
   private pool: Worker[] = [];
@@ -47,20 +54,31 @@ export class Renderer {
         return r.arrayBuffer();
       }),
     ]);
-    const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
-    const make = () => new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-    const start = (w: Worker) =>
-      new Promise<void>((resolve, reject) => {
-        w.onmessage = (e: MessageEvent<FromWorker>) => (e.data.type === "ready" ? resolve() : reject(new Error((e.data as { message?: string }).message ?? "worker failed")));
-        w.onerror = (e) => reject(new Error(e.message));
-        w.postMessage({ type: "init", wasm, lexicon: lexicon.slice(0) } satisfies ToWorker);
-      });
-    this.analyst = make();
-    this.pool = Array.from({ length: n }, make);
-    await Promise.all([this.analyst, ...this.pool].map(start));
+    this.module = wasm;
+    this.analyst = this.makeWorker();
+    await new Promise<void>((resolve, reject) => {
+      this.analyst.onmessage = (e: MessageEvent<FromWorker>) =>
+        e.data.type === "ready" ? resolve() : reject(new Error(e.data.type === "error" ? e.data.message : "Analysis worker failed"));
+      this.analyst.onerror = e => reject(new Error(e.message));
+      this.analyst.postMessage({ type: "init", wasm, lexicon } satisfies ToWorker, [lexicon]);
+    });
     this.analyst.onmessage = (e: MessageEvent<FromWorker>) => this.fromAnalyst(e.data);
+  }
+
+  private makeWorker() {
+    return new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  }
+
+  private startExportWorkers() {
+    if (this.pool.length) return;
+    const count = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+    this.pool = Array.from({ length: count }, () => this.makeWorker());
     for (const w of this.pool) {
-      w.onmessage = (e: MessageEvent<FromWorker>) => this.fromPool(w, e.data);
+      w.onmessage = (e: MessageEvent<FromWorker>) => {
+        if (e.data.type !== "ready") this.fromPool(w, e.data);
+      };
+      w.onerror = e => this.fromPool(w, { type: "error", id: -1, message: e.message });
+      w.postMessage({ type: "init", wasm: this.module } satisfies ToWorker);
       this.idle.push(w);
     }
   }
@@ -69,10 +87,12 @@ export class Renderer {
     return this.pool.length;
   }
 
-  /** The project changed: analyse it (debounced) and render what changed. */
+  /** Edits update lyrics and playback plans. PCM is only requested by exportSong. */
   update(p: Project, delay = 120): void {
     if (this.timer) clearTimeout(this.timer);
     this.analyzing = true;
+    this.error = "";
+    this.onChange();
     this.analysisId = this.nextId++;
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -81,21 +101,37 @@ export class Renderer {
   }
 
   get playbackReady(): boolean {
-    return !this.analyzing && !this.error && this.keys.every(k => this.cache.has(k));
+    return !!this.analysis && !this.analyzing;
   }
 
-  phrase(i: number): Rendered | undefined {
-    return this.cache.get(this.keys[i]);
+  phrase(i: number) {
+    return this.cache.get(this.keys[i]) ?? this.traces.get(this.keys[i]);
+  }
+
+  recordPitch(i: number, time: number, hz: number, voicing: number) {
+    if (!this.playbackReady || !this.previews[i]) return;
+    const key = this.keys[i];
+    let trace = this.traces.get(key);
+    if (!trace) {
+      const rate = 30;
+      const frames = Math.ceil(this.previews[i].live.duration * rate) + 1;
+      trace = { rate, f0: new Float32Array(frames), voicing: new Float32Array(frames) };
+      this.traces.set(key, trace);
+    }
+    const frame = Math.round(time * trace.rate);
+    trace.f0[frame] = hz;
+    trace.voicing[frame] = voicing;
   }
 
   /** Phrase i's render, or the one it had before the current re-render (for the default line). */
-  last(i: number): Rendered | undefined {
-    return this.phrase(i) ?? this.shown[i];
+  last(i: number) {
+    return this.cache.get(this.keys[i]) ?? this.previews[i]?.display;
   }
 
   /** phrases rendered / phrases in the project */
   progress(): { done: number; total: number } {
-    return { done: this.keys.filter((k) => this.cache.has(k)).length, total: this.keys.length };
+    const keys = this.exporting ? this.exportKeys : this.keys;
+    return { done: keys.filter(k => this.cache.has(k)).length, total: keys.length };
   }
 
   private fromAnalyst(m: FromWorker): void {
@@ -108,39 +144,58 @@ export class Renderer {
     if (m.type !== "analysis") return;
     this.analyzing = false;
     this.error = "";
-    const old = this.analysis;
-    const oldShown = this.shown;
     this.analysis = m.analysis;
+    this.previews = m.previews;
     this.keys = m.analysis.phrases.map((p) => JSON.stringify(p.request));
-    // keep showing a phrase's last render (for the default line) while its new one runs
-    this.shown = m.analysis.phrases.map((p, i) => {
-      const o = old?.phrases[i];
-      return o && o.start === p.start && o.notes.join() === p.notes.join() ? oldShown[i] : undefined;
-    });
     const wanted = new Set(this.keys);
-    this.queue = this.queue.filter((j) => wanted.has(j.key));
-    const queued = new Set(this.queue.map((j) => j.key));
-    for (const k of this.keys) {
-      if (!this.cache.has(k) && !this.pending.has(k) && !queued.has(k)) {
-        this.queue.push({ key: k, id: this.nextId++ });
-        queued.add(k);
-      }
-    }
     this.trim(wanted);
-    this.pump();
+    for (const key of this.traces.keys()) if (!wanted.has(key)) this.traces.delete(key);
     this.onChange();
   }
 
+  async exportSong(fs: number): Promise<Float32Array | undefined> {
+    if (this.exporting || !this.playbackReady) return;
+    this.startExportWorkers();
+    this.error = "";
+    this.exporting = true;
+    // Keep an immutable snapshot while the editor continues to accept changes.
+    const analysis = this.analysis!;
+    this.exportKeys = this.keys;
+    const jobs = new Map<string, Promise<Rendered>>();
+    for (const key of this.exportKeys) {
+      if (jobs.has(key)) continue;
+      const cached = this.cache.get(key);
+      jobs.set(key, cached ? Promise.resolve(cached) : new Promise((resolve, reject) => {
+        this.queue.push({ key, id: this.nextId++, resolve, reject });
+      }));
+    }
+    this.pump();
+    this.onChange();
+    try {
+      const phrases = await Promise.all(this.exportKeys.map(key => jobs.get(key)!));
+      return this.mix(fs, analysis, phrases);
+    } catch (err) {
+      this.error = String(err);
+      return undefined;
+    } finally {
+      this.exporting = false;
+      this.exportKeys = [];
+      this.trim(new Set(this.keys));
+      this.onChange();
+    }
+  }
+
   private fromPool(w: Worker, m: FromWorker): void {
-    const job = (w as Worker & { job?: Job }).job;
-    (w as Worker & { job?: Job }).job = undefined;
-    if (job) this.pending.delete(job.key);
-    if (m.type === "rendered" && job) {
+    const slot = w as Worker & { job?: Job };
+    const job = slot.job;
+    if (!job) return;
+    slot.job = undefined;
+    if (m.type === "rendered") {
       this.cache.set(job.key, m.result);
-      this.keys.forEach((k, i) => {
-        if (k === job.key) this.shown[i] = m.result;
-      });
-    } else if (m.type === "error") this.error = m.message;
+      job.resolve(m.result);
+    } else {
+      job.reject(new Error(m.type === "error" ? m.message : "Unexpected render reply"));
+    }
     this.idle.push(w);
     this.pump();
     this.onChange();
@@ -149,10 +204,8 @@ export class Renderer {
   private pump(): void {
     while (this.idle.length && this.queue.length) {
       const job = this.queue.shift()!;
-      if (this.cache.has(job.key) || this.pending.has(job.key)) continue;
       const w = this.idle.shift()!;
       (w as Worker & { job?: Job }).job = job;
-      this.pending.add(job.key);
       w.postMessage({ type: "render", id: job.id, request: job.key } satisfies ToWorker);
     }
   }
@@ -167,15 +220,13 @@ export class Renderer {
   }
 
   /** The song so far: every rendered phrase mixed, from `origin` s. */
-  mix(fs: number): { samples: Float32Array; origin: number } {
-    const a = this.analysis;
-    if (!a || !a.phrases.length) return { samples: new Float32Array(0), origin: 0 };
+  private mix(fs: number, a: Analysis, phrases: Rendered[]): Float32Array {
+    if (!a.phrases.length) return new Float32Array(0);
     const origin = Math.min(0, ...a.phrases.map((p) => p.start));
     let end = 0;
     const parts: { off: number; audio: Float32Array }[] = [];
     a.phrases.forEach((p, i) => {
-      const r = this.phrase(i);
-      if (!r) return;
+      const r = phrases[i];
       const off = Math.round((p.start - origin) * fs);
       parts.push({ off, audio: r.audio });
       end = Math.max(end, off + r.audio.length);
@@ -184,6 +235,6 @@ export class Renderer {
     for (const { off, audio } of parts) {
       for (let i = 0; i < audio.length; i++) out[off + i] += audio[i];
     }
-    return { samples: out, origin };
+    return out;
   }
 }

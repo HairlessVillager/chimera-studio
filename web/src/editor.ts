@@ -11,9 +11,9 @@ import { cutStrokes, drawSegment, valueAt as curveValueAt, type CurvePoint } fro
 export interface EditorHost {
   project(): Project;
   analysis(): Analysis | null;
-  phrase(i: number): Rendered | undefined;
+  phrase(i: number): Pick<Rendered, "rate" | "f0" | "voicing"> | undefined;
   /** phrase i's render, or its last one while a re-render runs (for the default line) */
-  last(i: number): Rendered | undefined;
+  last(i: number): Pick<Rendered, "defaultF0" | "defaultArtic" | "rate"> | undefined;
   /** song time (s) of the playhead */
   playhead(): number;
   setPlayhead(sec: number): void;
@@ -617,7 +617,7 @@ export class Editor {
     if (a) {
       a.phrases.forEach((ph, i) => {
         const x0 = this.x(this.secToBeat(ph.from)), x1 = this.x(this.secToBeat(ph.to));
-        g.fillStyle = this.host.phrase(i) ? C.phrase : C.pending;
+        g.fillStyle = this.host.last(i) ? C.phrase : C.pending;
         g.fillRect(x0, RULER, x1 - x0, h - RULER);
       });
     }

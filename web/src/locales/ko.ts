@@ -54,6 +54,7 @@ export const ko: Messages = {
   editLyric: "Enter로 가사 편집",
   rollHelp: "빈 곳을 두 번 클릭해 4분음표 추가, 두 번째 클릭에서 끌어 길이 설정 · 음표를 두 번 클릭해 가사 편집, 끌어서 이동, 오른쪽 끝을 끌어 길이 변경 · 빈 곳을 끌어 영역 선택 · Shift+휠로 가로 스크롤, Ctrl+휠로 확대·축소 · 눈금자를 클릭해 재생 위치 설정",
   empty: "음표 없음",
+  play: "재생", pause: "일시 정지", previewReady: "재생 준비 완료", planning: "악보 분석 중…",
   loading: "엔진 불러오는 중…",
   warningSeparator: " · ",
   openFailed: (detail) => `파일을 열 수 없습니다: ${detail}`,

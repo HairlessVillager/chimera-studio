@@ -71,6 +71,14 @@ export interface PhraseJob {
   request: unknown;
 }
 
+/** Packed gesture records match the upstream engine_schedule ABI. */
+export interface LivePhrase {
+  records: Uint8Array;
+  duration: number;
+  initial: Record<string, number | boolean>;
+  changes: [number, Record<string, number>][];
+}
+
 export interface Analysis {
   phrases: PhraseJob[];
   notes: NoteInfo[];

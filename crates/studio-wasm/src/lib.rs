@@ -6,6 +6,9 @@
 //! `studio_render` also leaves the phrase's samples at `studio_audio_ptr()/studio_audio_len()`.
 //! Both stay valid until the next call.
 
+// Link the upstream real-time engine ABI into the same WASM module.
+pub use chimera_wasm::engine_render;
+
 use std::sync::Mutex;
 use studio_core::{MandarinLexicon as Lexicon, Project, RenderRequest, analyze, render};
 
@@ -115,6 +118,21 @@ pub unsafe extern "C" fn studio_render(p: *const u8, n: usize) -> u32 {
         if r.is_err() {
             s.audio.clear();
         }
+        finish(s, r)
+    })
+}
+
+/// Plan a phrase for real-time playback without synthesizing it.
+///
+/// # Safety
+/// `p` must point to `n` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn studio_preview(p: *const u8, n: usize) -> u32 {
+    let bytes = unsafe { input(p, n) };
+    with(|s| {
+        let r = serde_json::from_slice::<RenderRequest>(bytes).map_err(|e| e.to_string()).and_then(|req| {
+            serde_json::to_value(studio_core::render::preview(&req)).map_err(|e| e.to_string())
+        });
         finish(s, r)
     })
 }

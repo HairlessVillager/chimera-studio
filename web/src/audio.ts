@@ -1,55 +1,89 @@
-/** Playback of the mixed song, and WAV export. */
+import workletUrl from "./preview-processor.ts?worker&url";
+import type { Timeline } from "./preview-processor.ts";
+import type { Project } from "./model.ts";
 
 export const FS = 48000;
 
 export class Player {
-  private ctx: AudioContext | null = null;
-  private src: AudioBufferSourceNode | null = null;
-  /** ctx time when song time `from` played */
-  private t0 = 0;
+  private ctx?: AudioContext;
+  private loaded?: Promise<void>;
+  private node?: AudioWorkletNode;
+  private generation = 0;
+  private t0?: number;
   private from = 0;
   playing = false;
-  onEnded: () => void = () => {};
+  pose?: Float64Array;
+  onPitch = (_index: number, _time: number, _hz: number, _voicing: number) => {};
+  onEnded = () => {};
+  onError = (_message: string) => {};
 
-  /** Play `samples` (whose sample 0 is song time `origin`) from song time `from`. */
-  play(samples: Float32Array, origin: number, from: number): void {
+  /** Unlock the audio context during the user gesture, even if analysis is still pending. */
+  async prepare() {
+    this.ctx ??= new AudioContext({ sampleRate: FS, latencyHint: "interactive" });
+    this.loaded ??= this.ctx.audioWorklet.addModule(workletUrl).catch(error => {
+      this.loaded = undefined;
+      throw error;
+    });
+    await Promise.all([this.loaded, this.ctx.resume()]);
+  }
+
+  async play(module: WebAssembly.Module, phrases: Timeline, body: Project["body"], from: number) {
     this.stop();
-    if (!samples.length) return;
-    this.ctx ??= new AudioContext();
-    void this.ctx.resume();
-    const buf = this.ctx.createBuffer(1, samples.length, FS);
-    buf.copyToChannel(samples as Float32Array<ArrayBuffer>, 0);
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-    src.connect(this.ctx.destination);
-    const at = Math.max(0, from - origin);
-    if (at >= buf.duration) return;
-    src.start(0, at);
-    src.onended = () => {
-      if (this.src === src) {
-        this.playing = false;
-        this.src = null;
-        this.onEnded();
-      }
-    };
-    this.src = src;
-    this.t0 = this.ctx.currentTime;
+    if (!phrases.some(p => p.start + p.plan.duration > from)) {
+      this.onEnded();
+      return;
+    }
+    const generation = this.generation;
     this.from = from;
     this.playing = true;
+    try {
+      await this.prepare();
+      if (generation !== this.generation) return;
+      const node = new AudioWorkletNode(this.ctx!, "studio-preview", {
+        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
+        processorOptions: { module, phrases, body, from },
+      });
+      this.node = node;
+      const fail = (message: string) => {
+        if (this.node !== node) return;
+        this.stop();
+        this.onError(message);
+      };
+      node.onprocessorerror = () => fail("AudioWorklet processor failed");
+      node.port.onmessage = ({ data }) => {
+        if (this.node !== node) return;
+        if (data.type === "started") this.t0 = data.time;
+        if (data.type === "pitch") this.onPitch(data.index, data.time, data.hz, data.voicing);
+        if (data.type === "pose") this.pose = data.pose;
+        if (data.type === "error") fail(data.message);
+        if (data.type === "ended") {
+          this.stop();
+          this.onEnded();
+        }
+      };
+      node.connect(this.ctx!.destination);
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.stop();
+      this.onError(String(error));
+    }
   }
 
-  stop(): void {
-    if (this.src) {
-      const s = this.src;
-      this.src = null;
-      s.stop();
+  stop() {
+    this.generation++;
+    if (this.node) {
+      this.node.port.postMessage("stop");
+      this.node.disconnect();
+      this.node.port.close();
+      this.node = undefined;
     }
     this.playing = false;
+    this.t0 = undefined;
+    this.pose = undefined;
   }
 
-  /** Song time (s) being heard now. */
-  position(): number {
-    return this.ctx && this.playing ? this.from + (this.ctx.currentTime - this.t0) : this.from;
+  position() {
+    return this.t0 === undefined ? this.from : this.from + this.ctx!.currentTime - this.t0;
   }
 }
 

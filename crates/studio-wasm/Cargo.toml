@@ -10,5 +10,6 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+chimera-wasm = { path = "../../chimera-vocal-synth/crates/chimera-wasm" }
 studio-core = { path = "../studio-core" }
 serde_json.workspace = true

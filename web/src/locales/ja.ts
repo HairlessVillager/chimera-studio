@@ -54,6 +54,7 @@ export const ja: Messages = {
   editLyric: "Enter で歌詞を編集",
   rollHelp: "空白をダブルクリックして四分音符を追加、2回目でドラッグして長さを指定 · 音符をダブルクリックして歌詞を編集、ドラッグで移動、右端で長さを変更 · 空白をドラッグして範囲選択 · Shift+ホイールで横スクロール、Ctrl+ホイールで拡大・縮小 · ルーラーで再生位置を指定",
   empty: "音符がありません",
+  play: "再生", pause: "一時停止", previewReady: "再生できます", planning: "楽譜を解析中…",
   loading: "エンジンを読み込み中…",
   warningSeparator: "。",
   openFailed: (detail) => `ファイルを開けませんでした：${detail}`,

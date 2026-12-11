@@ -268,15 +268,23 @@ fn source_at(v: &VoiceSettings, lanes: &[(&'static str, Curve)], t: f64) -> Sour
     }
 }
 
-/// Render one phrase.
-pub fn render(req: &RenderRequest) -> Rendered {
+struct Prepared {
+    voice: HumanVoice,
+    initial: SourcePatch,
+    gestures: Vec<Gesture>,
+    source_lanes: Vec<(&'static str, Curve)>,
+    frames: usize,
+    display: Rendered,
+}
+
+fn prepare(req: &RenderRequest) -> Prepared {
     chimera::init();
     let fs = req.fs;
     let body = BodyMix::new(req.body.female, req.body.child);
-    let mut v = HumanVoice::new(fs, body.body(), oversample_for(fs));
+    let v = HumanVoice::new(fs, body.body(), oversample_for(fs));
     let vs = &req.voice;
     let first = req.notes.first().map_or(220.0, |n| midi_to_hz(n.midi));
-    v.set_source(&SourcePatch {
+    let initial = SourcePatch {
         f0: Some(first),
         voiced: Some(true),
         pressure: Some(vs.pressure),
@@ -287,7 +295,7 @@ pub fn render(req: &RenderRequest) -> Rendered {
         vibrato_depth: Some(0.0),
         vibrato_rate: Some(DEFAULT_RATE),
         ..Default::default()
-    });
+    };
 
     let plan = if req.notes.is_empty() { Default::default() } else { plan_song(&req.notes, &SongOptions { body, bpm: req.bpm, t0: LEAD, vibrato: 0.0 }) };
     let end = plan.end + TAIL;
@@ -324,11 +332,9 @@ pub fn render(req: &RenderRequest) -> Rendered {
     let mut gestures = without_vibrato(&plan.gestures);
     gestures.extend_from_slice(&pitch_extra);
     gestures.extend_from_slice(&extra);
-    v.schedule(&gestures);
 
     let n = (fs * end).round().max(0.0) as usize;
     let mut out = Rendered {
-        audio: vec![0.0; n],
         rate: fs / HOP as f64,
         artic: vec![Vec::new(); N_ARTIC],
         default_artic: vec![Vec::new(); N_ARTIC],
@@ -336,12 +342,69 @@ pub fn render(req: &RenderRequest) -> Rendered {
         overrides: extra.len() + pitch_extra.len(),
         ..Default::default()
     };
+    for pos in (HOP..=n).step_by(HOP) {
+        let t = pos as f64 / fs;
+        let mut b = [Blended::default(); N_CONTROL];
+        plan_score.blend_all(t, &mut b);
+        let pf = b[ControlKey::F0.index()];
+        let plan_hz = if pf.weight > 0.0 { (first * 0.02 + pf.value * pf.weight) / (0.02 + pf.weight) } else { first };
+        out.default_f0.push(plan_hz as f32);
+        let plan_at = |k: ArticKey| target_of(&b[ControlKey::Artic(k).index()], k, rest[k.index()]);
+        let tip = rest_tip(plan_at(ArticKey::Jaw), plan_at(ArticKey::TbX), plan_at(ArticKey::TbY));
+        for (k, x) in ArticKey::ALL.iter().zip(out.default_artic.iter_mut()) {
+            let target = if is_tip(*k) {
+                if b[ControlKey::Artic(*k).index()].weight < TIP_FROM {
+                    if *k == ArticKey::TtX { tip.x } else { tip.y }
+                } else {
+                    plan_at(*k)
+                }
+            } else {
+                plan_at(*k)
+            };
+            x.push(target as f32);
+        }
+    }
+    Prepared { voice: v, initial, gestures, source_lanes, frames: n, display: out }
+}
+
+/// Control data for the upstream real-time engine, without synthesizing PCM.
+#[derive(Serialize)]
+pub struct Preview {
+    pub gestures: Vec<Gesture>,
+    pub initial: SourcePatch,
+    pub changes: Vec<(f64, SourcePatch)>,
+    pub duration: f64,
+    pub display: Rendered,
+}
+
+pub fn preview(req: &RenderRequest) -> Preview {
+    let p = prepare(req);
+    let mut changes = Vec::new();
+    if !p.source_lanes.is_empty() {
+        let mut last = None;
+        for frame in (0..p.frames).step_by(CHUNK) {
+            let t = frame as f64 / req.fs;
+            let patch = source_at(&req.voice, &p.source_lanes, t);
+            if last != Some(patch) {
+                changes.push((t, patch));
+                last = Some(patch);
+            }
+        }
+    }
+    Preview { initial: p.initial, gestures: p.gestures, changes, duration: p.frames as f64 / req.fs, display: p.display }
+}
+
+pub fn render(req: &RenderRequest) -> Rendered {
+    let Prepared { voice: mut v, initial, gestures, source_lanes, frames: n, display: mut out } = prepare(req);
+    v.set_source(&initial);
+    v.schedule(&gestures);
+    out.audio.resize(n, 0.0);
     let mut applied: Option<SourcePatch> = None;
     let mut acc = 0.0f64;
     let mut pos = 0;
     while pos < n {
         if !source_lanes.is_empty() {
-            let patch = source_at(vs, &source_lanes, pos as f64 / fs);
+            let patch = source_at(&req.voice, &source_lanes, pos as f64 / req.fs);
             if applied != Some(patch) {
                 v.set_source(&patch);
                 applied = Some(patch);
@@ -354,34 +417,12 @@ pub fn render(req: &RenderRequest) -> Rendered {
         }
         pos += m;
         if pos % HOP == 0 {
-            let t = pos as f64 / fs;
             out.f0.push(v.glottis.f0_now as f32);
             out.voicing.push(v.glottis.voicing as f32);
             out.level.push((acc / HOP as f64).sqrt() as f32);
             acc = 0.0;
             for (k, x) in ArticKey::ALL.iter().zip(out.artic.iter_mut()) {
                 x.push(v.artic.x.get(*k) as f32);
-            }
-            // the same frame without this phrase's curves: the plan's own pitch and articulator
-            // targets (so the editor can draw the "default" line under the drawn curve)
-            let mut b = [Blended::default(); N_CONTROL];
-            plan_score.blend_all(t, &mut b);
-            let pf = b[ControlKey::F0.index()];
-            let plan_hz = if pf.weight > 0.0 { (first * 0.02 + pf.value * pf.weight) / (0.02 + pf.weight) } else { first };
-            out.default_f0.push(plan_hz as f32);
-            let plan_at = |k: ArticKey| target_of(&b[ControlKey::Artic(k).index()], k, rest[k.index()]);
-            let tip = rest_tip(plan_at(ArticKey::Jaw), plan_at(ArticKey::TbX), plan_at(ArticKey::TbY));
-            for (k, x) in ArticKey::ALL.iter().zip(out.default_artic.iter_mut()) {
-                let target = if is_tip(*k) {
-                    if b[ControlKey::Artic(*k).index()].weight < TIP_FROM {
-                        if *k == ArticKey::TtX { tip.x } else { tip.y }
-                    } else {
-                        plan_at(*k)
-                    }
-                } else {
-                    plan_at(*k)
-                };
-                x.push(target as f32);
             }
         }
     }

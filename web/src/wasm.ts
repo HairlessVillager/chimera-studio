@@ -2,7 +2,10 @@
  * The engine (studio-wasm) over its C ABI: JSON in and out through linear memory, audio as f32.
  * Used by the render workers, and by the tests under bun.
  */
-import type { Analysis, Project, Rendered } from "./model.ts";
+import type { Analysis, Project, Rendered, LivePhrase } from "./model.ts";
+
+import { GESTURE_RECORD, writeGestures } from "../../chimera-vocal-synth/src/wasm/wire.ts";
+import type { Gesture } from "../../chimera-vocal-synth/src/wasm/types.ts";
 
 type Fn = (...a: number[]) => number;
 type Exports = { memory: WebAssembly.Memory } & Record<string, Fn>;
@@ -35,6 +38,19 @@ export class Studio {
 
   analyze(project: Project): Analysis {
     return this.call<Analysis>("studio_analyze", enc.encode(JSON.stringify(project)));
+  }
+
+  preview(request: string) {
+    const { gestures, display, ...plan } = this.call<Omit<LivePhrase, "records"> & {
+      gestures: Gesture[];
+      display: { rate: number; defaultF0: number[]; defaultArtic: number[][] };
+    }>("studio_preview", enc.encode(request));
+    const records = new Uint8Array(gestures.length * GESTURE_RECORD);
+    writeGestures(records.buffer, 0, gestures, gestures.length);
+    return { live: { ...plan, records }, display: {
+      rate: display.rate, defaultF0: Float32Array.from(display.defaultF0),
+      defaultArtic: display.defaultArtic.map(values => Float32Array.from(values)),
+    } };
   }
 
   /** Render one phrase from its request (as JSON text: also the cache key). */
