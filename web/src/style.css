@@ -35,6 +35,22 @@ button:hover { background: #2c3140; }
 button.primary { background: #1f6f55; border-color: #2a8a6a; }
 button.primary:hover { background: #26805f; }
 header button { padding: 3px 6px; }
+#file-menu-trigger { anchor-name: --file-menu-trigger; }
+#file-menu {
+  position-anchor: --file-menu-trigger;
+  inset: auto;
+  top: anchor(bottom);
+  left: anchor(left);
+  margin: 3px 0 0;
+  padding: 4px;
+  min-width: 100px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  position-try-fallbacks: flip-inline;
+}
+#file-menu button { display: block; width: 100%; text-align: left; background: transparent; border: 0; }
+#file-menu button:is(:hover, :focus-visible) { background: #2c3140; }
 header input[type="number"] { width: 50px; background: #0e1014; color: var(--text); border: 1px solid #323745; border-radius: 3px; padding: 2px 3px; font: inherit; }
 select { background: #0e1014; color: var(--text); border: 1px solid #323745; border-radius: 3px; font: inherit; }
 label { color: var(--dim); display: inline-flex; align-items: center; gap: 4px; }

@@ -369,6 +369,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   const t = e.target as HTMLElement;
+  if ((e.key === " " || e.key === "Enter") && t.closest("#file-menu, #file-menu-trigger")) return;
   if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
   if (e.key === " ") {
     e.preventDefault();
