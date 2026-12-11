@@ -77,8 +77,8 @@ function changed(): void {
 type SavedProject = Omit<Project, "notes" | "meter"> & { meter?: unknown; tones?: boolean; notes?: (Note & { noTone?: boolean })[] };
 
 function load(p: SavedProject, record = true): void {
-  // `vibrato` (a built-in depth) is gone: the vibrato lane draws it now
-  const { vibrato: _, ...voice } = (p.voice ?? {}) as Partial<VoiceSettings> & { vibrato?: number };
+  // Older projects stored vibrato defaults alongside the voice settings.
+  const { vibrato: _depth, vibratoRate: _rate, ...voice } = (p.voice ?? {}) as Partial<VoiceSettings> & { vibrato?: number; vibratoRate?: number };
   const { tones: _tones, notes = [], ...settings } = p;
   const next: Project = {
     ...emptyProject(),

@@ -16,8 +16,6 @@ export interface VoiceSettings {
   breathiness: number;
   brightness: number;
   roughness: number;
-  /** vibrato rate (Hz), the `vibratoRate` lane sets it absolutely */
-  vibratoRate: number;
 }
 
 export const METERS = {
@@ -47,7 +45,7 @@ export interface Project {
   curves: Record<string, [number, number][]>;
 }
 
-export const DEFAULT_VOICE: VoiceSettings = { pressure: 9, tension: 0.55, breathiness: 0.15, brightness: 0.25, roughness: 0.1, vibratoRate: 4 };
+export const DEFAULT_VOICE: VoiceSettings = { pressure: 9, tension: 0.55, breathiness: 0.15, brightness: 0.25, roughness: 0.1 };
 
 export function emptyProject(): Project {
   return { version: 2, bpm: 100, meter: "4/4", body: { female: 1, child: 0 }, voice: { ...DEFAULT_VOICE }, notes: [], curves: {} };
@@ -149,7 +147,7 @@ export const LANES: Lane[] = [
   { id: "breathiness", label: "气声", hint: "绝对气声（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常规", default: (v) => v.breathiness },
   { id: "brightness", label: "明亮度", hint: "绝对明亮度（0..1）", unit: "", lo: 0, hi: 1, digits: 2, group: "常规", default: (v) => v.brightness },
   { id: "vibrato", label: "颤音幅度", hint: "绝对深度（音分），0 = 不颤", unit: "音分", lo: 0, hi: 150, digits: 0, group: "常规", default: () => 0 },
-  { id: "vibratoRate", label: "颤音频率", hint: "绝对速度（Hz）", unit: "Hz", lo: 2, hi: 7, digits: 1, group: "常规", default: (v) => v.vibratoRate },
+  { id: "vibratoRate", label: "颤音频率", hint: "绝对速度（Hz）", unit: "Hz", lo: 2, hi: 7, digits: 1, group: "常规", default: () => 4 },
   artic("jaw", "开口（下巴）", "下巴的目标位置（大 = 张开）"),
   artic("lipAp", "唇开合", "唇开合的目标位置（大 = 张）"),
   artic("lipProt", "唇前突", "唇前突的目标位置（大 = 噘嘴）"),

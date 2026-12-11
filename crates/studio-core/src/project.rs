@@ -20,15 +20,12 @@ pub struct VoiceSettings {
     pub breathiness: f64,
     pub brightness: f64,
     pub roughness: f64,
-    /// vibrato rate (Hz); the `vibratoRate` lane sets it absolutely where drawn. There's no built-in
-    /// vibrato depth: the `vibrato` lane draws it (old projects' `vibrato` field is ignored).
-    pub vibrato_rate: f64,
 }
 
 impl Default for VoiceSettings {
     /// What upstream's `chimera render notes` sings with.
     fn default() -> Self {
-        VoiceSettings { pressure: 9.0, tension: 0.55, breathiness: 0.15, brightness: 0.25, roughness: 0.1, vibrato_rate: 4.0 }
+        VoiceSettings { pressure: 9.0, tension: 0.55, breathiness: 0.15, brightness: 0.25, roughness: 0.1 }
     }
 }
 
