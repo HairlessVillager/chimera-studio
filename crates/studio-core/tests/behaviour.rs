@@ -178,7 +178,7 @@ fn the_vibrato_lanes_set_its_depth_and_rate() {
     let (_, fast) = one_phrase(serde_json::json!({"vibrato": [[0, 60], [4, 60]], "vibratoRate": [[0, 9], [4, 9]]}));
     let (ptp, hz) = wobble(&slow);
     assert!((100.0..140.0).contains(&ptp), "60 cents deep swings {ptp} cents peak to peak");
-    assert!((5.0..7.0).contains(&hz), "6 Hz vibrato at {hz} Hz");
+    assert!((3.0..5.0).contains(&hz), "4 Hz vibrato at {hz} Hz");
     let (_, hz) = wobble(&fast);
-    assert!((8.0..10.0).contains(&hz), "9 Hz vibrato at {hz} Hz");
+    assert!((6.0..8.0).contains(&hz), "rate above maximum should produce 7 Hz vibrato at {hz} Hz");
 }

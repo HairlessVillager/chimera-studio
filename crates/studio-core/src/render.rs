@@ -217,8 +217,8 @@ fn pitch_overrides(c: &Curve, end: f64, step: f64) -> Vec<Gesture> {
 /// Vibrato depth limit (cents).
 const MAX_VIBRATO: f64 = 300.0;
 /// Vibrato rate limits (Hz).
-const MIN_RATE: f64 = 1.0;
-const MAX_RATE: f64 = 12.0;
+const MIN_RATE: f64 = 2.0;
+const MAX_RATE: f64 = 7.0;
 
 /// The plan without its vibrato: every vibrato target dropped, and gestures left with none dropped.
 fn without_vibrato(gestures: &[Gesture]) -> Vec<Gesture> {
@@ -255,7 +255,7 @@ fn source_at(v: &VoiceSettings, lanes: &[(&'static str, Curve)], t: f64) -> Sour
     let breathiness = at(params::BREATHINESS).map_or(v.breathiness, |(x, w)| blend(x, w, v.breathiness).clamp(0.0, 1.0));
     let brightness = at(params::BRIGHTNESS).map_or(v.brightness, |(x, w)| blend(x, w, v.brightness).clamp(0.0, 1.0));
     let depth = at(params::VIBRATO).map_or(0.0, |(x, w)| (w * x).clamp(0.0, MAX_VIBRATO));
-    let rate = at(params::VIBRATO_RATE).map_or(v.vibrato_rate, |(x, w)| blend(x, w, v.vibrato_rate).clamp(MIN_RATE, MAX_RATE));
+    let rate = at(params::VIBRATO_RATE).map_or(v.vibrato_rate, |(x, w)| blend(x, w, v.vibrato_rate)).clamp(MIN_RATE, MAX_RATE);
     SourcePatch {
         pressure: Some(pressure),
         tension: Some(tension),

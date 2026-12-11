@@ -28,7 +28,7 @@ pub struct VoiceSettings {
 impl Default for VoiceSettings {
     /// What upstream's `chimera render notes` sings with.
     fn default() -> Self {
-        VoiceSettings { pressure: 9.0, tension: 0.55, breathiness: 0.15, brightness: 0.25, roughness: 0.1, vibrato_rate: 6.0 }
+        VoiceSettings { pressure: 9.0, tension: 0.55, breathiness: 0.15, brightness: 0.25, roughness: 0.1, vibrato_rate: 4.0 }
     }
 }
 
