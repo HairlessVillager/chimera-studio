@@ -20,6 +20,8 @@ const undo: string[] = [];
 const redo: string[] = [];
 let saved = "";
 let playhead = 0;
+/** song time where the current playback began: pausing returns the cursor here */
+let playStart = 0;
 let playbackRequested = false;
 let hintArea: "roll" | "lane" | null = null;
 
@@ -30,6 +32,10 @@ const player = new Player();
 const MODE_KEY = "chimera-studio:render-mode";
 /** real-time rendering is the default; the last choice is remembered */
 renderer.mode = localStorage.getItem(MODE_KEY) === "offline" ? "offline" : "live";
+/** where the header's cursor switch keeps its state: a view setting, like the language */
+const REPLAY_KEY = "chimera-studio:replay";
+/** returning the cursor to where playback started is the default; the last choice is remembered */
+let replay = localStorage.getItem(REPLAY_KEY) !== "0";
 
 let head: Head | null = null;
 
@@ -42,6 +48,8 @@ const editor = new Editor(
     playhead: () => (player.playing ? player.position() : playhead),
     setPlayhead: (s) => {
       playhead = s;
+      // seeking during playback starts the transport again from here
+      if (player.playing || playbackRequested) playStart = s;
       if (player.playing) play();
       editor.invalidate();
     },
@@ -134,6 +142,8 @@ function step(from: string[], to: string[]): void {
 // ------------------------------------------------------------ playback
 
 function play(from = playhead): void {
+  // a new transport run starts here; restarts that keep it running (an edit being rendered) do not
+  if (!player.playing && !playbackRequested) playStart = from;
   playbackRequested = !renderer.playbackReady;
   if (playbackRequested) {
     updateStatus();
@@ -151,7 +161,7 @@ function play(from = playhead): void {
 
 function stop(): void {
   playbackRequested = false;
-  if (player.playing) playhead = player.position();
+  if (player.playing) playhead = replay ? playStart : player.position();
   player.stop();
   updateStatus();
   editor.invalidate();
@@ -172,8 +182,6 @@ function toggle(): void {
     play();
   }
 }
-
-$("play").onclick = toggle;
 
 /** The header's switch: real-time rendering on, offline rendering off. */
 function setRenderMode(mode: RenderMode): void {
@@ -197,6 +205,22 @@ function setRenderMode(mode: RenderMode): void {
   if (resuming) play(from);
 }
 $("realtime-toggle").onclick = () => setRenderMode(renderer.mode === "offline" ? "live" : "offline");
+
+/** The header's switch: after a pause the cursor goes back to where this playback started. */
+function applyReplay(): void {
+  const button = $<HTMLButtonElement>("replay-toggle");
+  button.classList.toggle("on", replay);
+  button.setAttribute("aria-pressed", String(replay));
+}
+$("replay-toggle").onclick = () => {
+  replay = !replay;
+  try {
+    localStorage.setItem(REPLAY_KEY, replay ? "1" : "0");
+  } catch (err) {
+    console.error("saving the cursor switch locally failed:", err);
+  }
+  applyReplay();
+};
 
 player.onPitch = (i, time, hz, voicing) => renderer.recordPitch(i, time, hz, voicing);
 player.onError = message => {
@@ -410,12 +434,11 @@ function updateStatus(): void {
   el.dataset.done = String(done);
   el.dataset.total = String(total);
   el.dataset.mode = renderer.mode;
+  el.dataset.playing = String(player.playing || playbackRequested);
   const realtime = $<HTMLButtonElement>("realtime-toggle");
   const on = renderer.mode === "live";
   realtime.classList.toggle("on", on);
   realtime.setAttribute("aria-pressed", String(on));
-  $("play").textContent = player.playing || playbackRequested ? strings.pause : strings.play;
-  $<HTMLButtonElement>("play").disabled = engineState !== "ready" || !project.notes.length;
   $<HTMLButtonElement>("export").disabled = !renderer.ready || !total || renderer.exporting;
   if (engineState !== "ready") {
     el.dataset.state = engineState;
@@ -585,6 +608,7 @@ function loop(): void {
 
 async function start(): Promise<void> {
   // the switch shows its state whether or not the engine comes up
+  applyReplay();
   applyHead();
   try {
     await renderer.init(BASE);

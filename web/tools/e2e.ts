@@ -22,6 +22,15 @@ const fail = async (msg: string) => {
   process.exit(1);
 };
 const status = () => page.locator("#status").textContent();
+const playing = async () => (await page.locator("#status").getAttribute("data-playing")) === "true";
+const waitForPlaying = async (what: string, want: boolean) => {
+  const t = Date.now();
+  while (Date.now() - t < 8000) {
+    if ((await playing()) === want) return;
+    await page.waitForTimeout(50);
+  }
+  await fail(`${what}: the transport did not ${want ? "start" : "stop"}`);
+};
 const waitReady = async (what: string, ms = 60000) => {
   const t = Date.now();
   while (Date.now() - t < ms) {
@@ -101,11 +110,11 @@ const phrases = await page.locator("#status").getAttribute("data-total");
 deepStrictEqual(await status(), `已渲染 ${phrases} 句`);
 deepStrictEqual(await page.locator("#status").getAttribute("data-done"), phrases);
 deepStrictEqual(await page.evaluate(() => localStorage.getItem("chimera-studio:render-mode")), "offline");
-await page.click("#play");
-deepStrictEqual(await page.locator("#play").textContent(), "暂停");
+await page.keyboard.press("Space");
+await waitForPlaying("offline playback", true);
 await page.waitForTimeout(300);
-await page.click("#play");
-deepStrictEqual(await page.locator("#play").textContent(), "播放");
+await page.keyboard.press("Space");
+await waitForPlaying("offline pause", false);
 await realtime.click();
 await waitReady("back to live");
 deepStrictEqual(await realtime.getAttribute("aria-pressed"), "true");
@@ -115,6 +124,56 @@ deepStrictEqual(await page.evaluate(() => localStorage.getItem("chimera-studio:r
 // a reload starts with an empty render cache, so later "no audio was synthesized" checks hold
 await page.reload();
 await waitReady("reload after the mode test");
+
+// The header's cursor switch: on by default, a pause returns the cursor to where this playback
+// began; off leaves it where playback stopped. The choice is remembered, like the other switches.
+const replay = page.locator("#replay-toggle");
+deepStrictEqual(await replay.getAttribute("aria-pressed"), "true");
+deepStrictEqual(await replay.textContent(), "光标归位");
+deepStrictEqual(await replay.getAttribute("title"), "关闭时从暂停处继续播放");
+const replayRoll = (await page.locator("#roll").boundingBox())!;
+const playheadBeat = () => page.evaluate(() => {
+  const c = document.getElementById("roll") as HTMLCanvasElement;
+  const g = c.getContext("2d")!;
+  const dpr = c.width / c.clientWidth;
+  const data = g.getImageData(0, Math.round((c.clientHeight - 4) * dpr), c.width, 1).data;
+  for (let px = 0; px < c.width; px++) {
+    const i = px * 4;
+    if (data[i] > 240 && data[i + 1] < 110 && data[i + 2] > 95 && data[i + 2] < 135) return (px / dpr - 56) / 90;
+  }
+  return -1;
+});
+const waitUntilBeat = async (what: string, reached: (beat: number) => boolean) => {
+  const t = Date.now();
+  while (Date.now() - t < 8000) {
+    if (reached(await playheadBeat())) return;
+    await page.waitForTimeout(50);
+  }
+  await fail(`${what}: the playhead stuck at beat ${await playheadBeat()}`);
+};
+// seek to beat 2, play past it, then pause: the cursor comes back to beat 2
+await page.mouse.click(replayRoll.x + 56 + 2 * 90, replayRoll.y + 5);
+await page.waitForTimeout(100);
+deepStrictEqual(Math.round((await playheadBeat()) * 100) / 100, 2);
+await page.keyboard.press("Space");
+await waitUntilBeat("replay on", (beat) => beat > 2.25);
+await page.keyboard.press("Space");
+await page.waitForTimeout(150);
+if (Math.abs((await playheadBeat()) - 2) > 0.08) await fail(`the cursor did not return: beat ${await playheadBeat()}`);
+// switched off, a pause leaves the cursor at the stopped position
+await replay.click();
+deepStrictEqual(await replay.getAttribute("aria-pressed"), "false");
+deepStrictEqual(await page.evaluate(() => localStorage.getItem("chimera-studio:replay")), "0");
+await page.keyboard.press("Space");
+await waitUntilBeat("replay off", (beat) => beat > 2.45);
+await page.keyboard.press("Space");
+await page.waitForTimeout(150);
+if ((await playheadBeat()) < 2.45) await fail(`the cursor moved back with the switch off: beat ${await playheadBeat()}`);
+await page.reload();
+await waitReady("reload with the cursor switch off");
+deepStrictEqual(await replay.getAttribute("aria-pressed"), "false");
+await replay.click();
+deepStrictEqual(await page.evaluate(() => localStorage.getItem("chimera-studio:replay")), "1");
 
 // The head in the roll's corner: upstream's head drawn small, its eyes and face turned to the pointer.
 await page.waitForSelector('#head.ready, #head.failed[data-reason="unavailable"]', { timeout: 20000 }).catch(() => null);
@@ -253,12 +312,13 @@ if (!strokes.some(s => JSON.stringify(s) === JSON.stringify(firstStroke)) ||
 await waitReady("after a pitch stroke");
 await page.click('#lanes button[data-tool="lyric"]');
 
-await page.click("#play");
-deepStrictEqual(await page.locator("#play").textContent(), "Pause");
+await page.keyboard.press("Space");
+await waitForPlaying("playback before the language switch", true);
 await language.selectOption("zh-CN");
-deepStrictEqual(await page.locator("#play").textContent(), "暂停");
-await page.click("#play");
-deepStrictEqual(await page.locator("#play").textContent(), "播放");
+deepStrictEqual(await page.locator("#status").getAttribute("data-playing"), "true");
+await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+await page.keyboard.press("Space");
+await waitForPlaying("pause after the language switch", false);
 
 await page.screenshot({ path: shot });
 
@@ -320,7 +380,7 @@ await page.mouse.up();
 const pressed = Date.now();
 await page.keyboard.press("Space");
 await page.waitForFunction(m => Math.abs(m.hz - 293.66) <= 5, played, { timeout: 8000 }).catch(async () =>
-  fail(`live pitch ${JSON.stringify(await played.jsonValue())}, status ${await status()}, transport ${await page.locator("#play").textContent()}`));
+  fail(`live pitch ${JSON.stringify(await played.jsonValue())}, status ${await status()}, transport ${await page.locator("#status").getAttribute("data-playing")}`));
 const { hz } = await played.jsonValue();
 if (Math.abs(hz - 293.66) > 5) await fail(`+200 cents on C4 played ${hz} Hz; expected D4`);
 console.log(`pitch lane +200 cents: playback measured ${hz.toFixed(1)} Hz after ${Date.now() - pressed} ms (includes score update and pitch glide)`);
@@ -328,7 +388,7 @@ deepStrictEqual(await page.locator("#status").getAttribute("data-done"), "0");
 // Seek directly into the second vowel while the first phrase is playing.
 await page.mouse.click(roll.x + KEYS + 4.3 * PX, roll.y + 5);
 await page.waitForFunction(m => m.starts === 2 && Math.abs(m.hz - 392) <= 5, played, { timeout: 5000 });
-await page.waitForFunction(() => document.getElementById("play")?.textContent === "Play");
+await page.waitForFunction(() => document.getElementById("status")?.dataset.playing === "false");
 await page.click("#file-menu-trigger");
 const downloading = page.waitForEvent("download");
 await page.click("#export");
