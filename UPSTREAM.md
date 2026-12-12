@@ -2,6 +2,7 @@
 
 上游 `chimera-vocal-synth/` 是 **git submodule**，固定在某个 commit 上，**一行不改**。本项目通过路径依赖
 使用上游的 `chimera` crate，只调用它的公开接口，并从上游目录复制普通话词典到构建产物里。
+网页端另外复用了上游的三维头部绘制模块（见下），它们也是原样 import，不在本仓库里复制一份。
 
 ## 为什么是 submodule
 
@@ -79,6 +80,33 @@ submodule 本身仍然只在你自己执行这条命令时才动。
 | 渲染 | `voice::human_voice::{HumanVoice, SourcePatch, oversample_for}`，以及 `HumanVoice` 的公开字段 `artic`、`glottis.f0_now`、`glottis.voicing` |
 | 器官曲线 | `control::score::{Gesture, GestureScore, Targets, ControlKey}`、`control::articulators::artic_spec`、`anatomy::human::{ArticKey, BodyMix, rest_tip}` |
 | 数据 | `public/data/mandarin.txt.gz` 及其许可证 |
+
+## 网页端复用的上游模块
+
+钢琴卷帘右下角的头像就是上游的三维头部，直接从 submodule import，不在本仓库里重写：
+
+| 用途 | 模块 |
+|---|---|
+| 头部几何、发音器官、表情和取景 | `src/ui/render/anatomy3d.ts`，连同 `beams3d.ts`、`profile.ts`、`anatomy.ts`、`expression.ts`、`geom.ts`、`vector.ts`、`colors.ts` |
+| 主线程声学模型（发音器官 → 口腔轮廓） | `src/ui/analysis.ts`、`src/wasm/engine.ts`、`src/ui/body.ts`、`src/wasm/types.ts` |
+| 手势记录的二进制布局（试听用） | `src/wasm/wire.ts` |
+
+这些是上游的 **UI 内部模块**，不是公开接口。上游改文件、路径或导出名时，`tsc`/`bun run build`
+会先失败，浏览器 e2e 再检查头像确实画出来、位于卷帘右下角、并跟着鼠标转，所以不会悄悄画错。
+
+`vite.config.ts` 只补两件上游没有的东西：把 `three` 指到 `web/node_modules`，以及把上游
+`src/wasm/chimera.ts` 对引擎的 import 换成 `web/src/avatar/engine.ts`。Studio 的 wasm 里本来就有
+同一个引擎的 `chimera_call`，所以头像用的是渲染器已经编译过的模块，不会为它再下载一份 wasm；
+`startHeadEngine` 必须在 import 上游模块之前调用（`engine.ts` 在加载时读引擎的目录表）。
+
+头像还借用了 `Anatomy3D` 的私有 `gaze` 字段（`web/src/avatar/head.ts` 给它包了一层 `update`），
+让眼睛看向鼠标，而不只是看向摄像机。这个字段改名不会让 typecheck 失败，所以浏览器 e2e 会检查
+`#head-canvas` 的 `data-gaze`，并对“看向鼠标”的画面变化做断言。
+
+取景也不是照搬上游：`poses()` 的 home 视角是**俯视**（在头中部上方 11.5°），摆在卷帘角落里像在
+从上面看头像。`head.ts` 的 `aim()` 把相机降到眼睛高度（`profile.ts` 的 `eyeC`，模板 15.4 cm，即
+`head.ts` 的 `EYE`），仍对准头+颈的中点，所以头和脖子还占满那一格，只是平视了。这个 15.4 是上游
+的解剖常数，上游挪了眼睛不会让 typecheck 失败，只会让这一格稍微偏一点。
 
 ## 依赖的上游内部行为（都有测试守着）
 

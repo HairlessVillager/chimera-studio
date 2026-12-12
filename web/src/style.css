@@ -37,6 +37,8 @@ button:hover { background: #2c3140; }
 button.primary { background: #1f6f55; border-color: #2a8a6a; }
 button.primary:hover { background: #26805f; }
 header button { padding: 3px 6px; }
+/* a switch that is on: the same look as the on lane buttons */
+header button.on { background: #1d4a63; border-color: var(--accent); }
 #file-menu-trigger { anchor-name: --file-menu-trigger; }
 #file-menu {
   position-anchor: --file-menu-trigger;
@@ -60,6 +62,31 @@ label { color: var(--dim); display: inline-flex; align-items: center; gap: 4px; 
 main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .roll-wrap { position: relative; flex: 1; min-height: 200px; }
 #roll { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+/* the head in the roll's corner: the voice's articulators, its eyes on the pointer. It is drawn
+   on black and screened onto the roll, so the panel between its lines takes the roll's colour
+   instead of showing as a black tile. pointer-events: none, so the roll underneath still takes
+   every click and drag. */
+.head {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 1;
+  width: 380px;
+  height: 380px;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+.head.ready { opacity: 1; }
+.head canvas { display: block; width: 100%; height: 100%; filter: brightness(1.25); }
+.head.failed { display: none; }
+/* turned off in the header: out of sight, but still laid out, so showing it again does not resize
+   the canvas */
+.head.off { visibility: hidden; }
+@media (max-width: 760px), (max-height: 700px) {
+  .head { width: 264px; height: 264px; right: 8px; bottom: 8px; }
+}
 #lane { height: 170px; width: 100%; display: block; border-top: 1px solid var(--line); touch-action: none; }
 .lanes-bar, .lane-tools, .lane-parameters { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .lanes-bar { column-gap: 12px; padding: 5px 8px; background: var(--panel); border-top: 1px solid var(--line); }

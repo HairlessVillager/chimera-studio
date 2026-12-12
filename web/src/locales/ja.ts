@@ -26,6 +26,7 @@ export const ja: Messages = {
   rough: "ざらつき",
   roughTip: "声の揺らぎとざらつき",
   showHead: "頭部を表示",
+  showHeadTip: "ロール右下の頭部。オフにすると音符だけを表示します",
   headAlt: "再生に合わせて調音器官が動く頭部の3Dモデル",
   cursor: "カーソル",
   lyric: "歌詞",

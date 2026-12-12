@@ -10,7 +10,12 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["bun", "vite/client"]
+    "types": ["bun", "vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "three": ["node_modules/@types/three"],
+      "three/addons/*": ["node_modules/@types/three/examples/jsm/*"]
+    }
   },
   "include": ["src", "tests", "vite.config.ts"]
 }

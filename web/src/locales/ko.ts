@@ -26,6 +26,7 @@ export const ko: Messages = {
   rough: "거칠기",
   roughTip: "음성의 떨림과 거칠기",
   showHead: "머리 모형 표시",
+  showHeadTip: "롤 오른쪽 아래의 머리 모형. 끄면 음표만 표시합니다",
   headAlt: "재생에 맞춰 조음 기관이 움직이는 3D 머리 모형",
   cursor: "커서",
   lyric: "가사",

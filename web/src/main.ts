@@ -3,8 +3,10 @@ import { preferredLocale, setLocale, strings, translatePage, type Locale } from 
 import { Editor, type EditTool } from "./editor.ts";
 import { Renderer } from "./renderer.ts";
 import { FS, Player, wav } from "./audio.ts";
-import { METERS, parseMeter, DEFAULT_VOICE, LANES, emptyProject, lane, splitLyrics, type Note, type Project, type VoiceSettings } from "./model.ts";
+import { METERS, parseMeter, DEFAULT_VOICE, LANES, emptyProject, lane, splitLyrics, type Note, type Project, type Rendered, type VoiceSettings } from "./model.ts";
 import { prune } from "./curve.ts";
+import { startHeadEngine } from "./avatar/engine.ts";
+import type { Head } from "./avatar/head.ts";
 
 const BASE = import.meta.env.BASE_URL;
 const SAVE_KEY = "chimera-studio:project";
@@ -23,6 +25,7 @@ let hintArea: "roll" | "lane" | null = null;
 
 const renderer = new Renderer();
 const player = new Player();
+let head: Head | null = null;
 
 const editor = new Editor(
   {
@@ -447,18 +450,101 @@ window.addEventListener("keydown", (e) => {
 
 // ------------------------------------------------------------ start
 
+/** The plan's or the last render's articulation at a song time, for the head while the voice is
+ *  silent (the live pose takes over when it plays). */
+function articulationAt(seconds: number): Float64Array | null {
+  const analysis = renderer.analysis;
+  if (!analysis) return null;
+  for (let i = 0; i < analysis.phrases.length; i++) {
+    const start = analysis.phrases[i].start;
+    const rendered = renderer.last(i) as Rendered | undefined;
+    if (!rendered) continue;
+    const frames = rendered.defaultArtic?.[0]?.length ?? 0;
+    if (!frames || seconds < start || seconds >= start + frames / rendered.rate) continue;
+    const at = Math.min(frames - 1, Math.floor((seconds - start) * rendered.rate));
+    // a preview has the plan's targets but no rendered articulation yet
+    const source = rendered.artic?.[0]?.length ? rendered.artic : rendered.defaultArtic;
+    const values = new Float64Array(source.length);
+    for (let k = 0; k < source.length; k++) values[k] = source[k][at] ?? 0;
+    return values;
+  }
+  return null;
+}
+
+// ------------------------------------------------------------ head
+
+/** where the header's switch keeps its state: a view setting, so it lives beside the language,
+ *  not in the project */
+const HEAD_KEY = "chimera-studio:head";
+/** the head is shown unless it was switched off */
+let showHead = localStorage.getItem(HEAD_KEY) !== "0";
+/** the head cannot be drawn in this browser: the switch goes dead rather than click into nothing */
+let headFailed = false;
+
+/** the header's switch: the head is drawn only while it is on (its chunk is not fetched off) */
+function applyHead(): void {
+  const box = $("head");
+  const button = $<HTMLButtonElement>("head-toggle");
+  const usable = !headFailed && engineState !== "failed";
+  box.classList.toggle("off", !showHead);
+  button.classList.toggle("on", showHead && usable);
+  button.setAttribute("aria-pressed", String(showHead && usable));
+  button.disabled = !usable;
+}
+
+$("head-toggle").onclick = () => {
+  showHead = !showHead;
+  try {
+    localStorage.setItem(HEAD_KEY, showHead ? "1" : "0");
+  } catch (err) {
+    console.error("saving the head's switch locally failed:", err);
+  }
+  applyHead();
+  if (showHead) void startHead();
+};
+
+/** The head in the roll's corner. It is upstream's 3D head, so it needs the engine on the main
+ *  thread (the renderer's compiled wasm) and the head's own chunk: start it once the editor can
+ *  run, and leave the editor working if the browser has no WebGL. */
+async function startHead(): Promise<void> {
+  // once the engine can be called, when the head is wanted, and only once
+  if (head || headFailed || !showHead || engineState !== "ready") return;
+  try {
+    startHeadEngine(renderer.module);
+    const { Head } = await import("./avatar/head.ts");
+    const canvas = $<HTMLCanvasElement>("head-canvas");
+    head = new Head(canvas, {
+      body: () => project.body,
+      playhead: () => (player.playing ? player.position() : playhead),
+      live: () => (player.playing ? player.pose ?? null : null),
+      sample: articulationAt,
+    });
+  } catch (error) {
+    console.warn("the head could not start:", error);
+    headFailed = true;
+    const box = $("head");
+    box.dataset.reason = "unavailable";
+    box.classList.add("failed");
+    applyHead();
+  }
+}
+
 function loop(): void {
   if (player.playing) editor.follow(player.position());
   editor.frame(player.playing);
+  if (showHead) head?.frame(performance.now());
   requestAnimationFrame(loop);
 }
 
 async function start(): Promise<void> {
+  // the switch shows its state whether or not the engine comes up
+  applyHead();
   try {
     await renderer.init(BASE);
   } catch (err) {
     engineState = "failed";
     engineError = err;
+    applyHead();
     updateStatus();
     return;
   }
@@ -474,6 +560,7 @@ async function start(): Promise<void> {
   }
   if (!p || !p.notes?.length) p = await (await fetch(`${BASE}demo.json`)).json();
   load(p!, false);
+  void startHead();
   requestAnimationFrame(loop);
 }
 

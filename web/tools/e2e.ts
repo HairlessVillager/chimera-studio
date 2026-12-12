@@ -87,6 +87,56 @@ if (await page.locator("header :is(#rewind, #undo, #redo)").count()) {
   await fail("removed controls are still in the header");
 }
 
+// The head in the roll's corner: upstream's head drawn small, its eyes and face turned to the pointer.
+await page.waitForSelector('#head.ready, #head.failed[data-reason="unavailable"]', { timeout: 20000 }).catch(() => null);
+if (!(await page.locator("#head.ready").count())) {
+  // a browser with WebGL turned off leaves the editor working and the head hidden
+  if (await page.locator('#head.failed[data-reason="unavailable"]').count()) console.log("head: not drawn (no WebGL)");
+  else await fail("the head did not draw");
+} else {
+  const head = (await page.locator("#head").boundingBox())!;
+  const wrap = (await page.locator(".roll-wrap").boundingBox())!;
+  if ((await page.locator("#head-canvas").getAttribute("data-gaze")) !== "pointer") {
+    await fail("the head's eyes are not aimed at the pointer");
+  }
+  const centre = { x: head.x + head.width / 2, y: head.y + head.height / 2 };
+  if (head.x + head.width > wrap.x + wrap.width + 1 || head.y + head.height > wrap.y + wrap.height + 1 ||
+      centre.x < wrap.x + wrap.width / 2 || centre.y < wrap.y + wrap.height / 2) {
+    await fail("the head is not in the roll's bottom-right");
+  }
+  const atRest = await page.locator("#head-canvas").screenshot();
+  await page.mouse.move(wrap.x + 4, wrap.y + wrap.height / 2);
+  await page.waitForTimeout(600);
+  const turned = await page.locator("#head-canvas").screenshot();
+  if (atRest.equals(turned)) await fail("the head did not look at the pointer");
+  await page.mouse.move(wrap.x + wrap.width / 2, wrap.y + wrap.height / 2);
+  await page.waitForTimeout(300);
+}
+
+// The head's switch in the header: off hides it, and the choice outlives the project (as the
+// language does). It starts the head again on demand, so the chunk is only fetched when shown.
+if (await page.locator("#head-toggle").isDisabled()) {
+  // no WebGL here: the switch is dead, and there is nothing to hide
+  console.log("head: no switch test (the head cannot be drawn in this browser)");
+} else {
+  deepStrictEqual(await page.locator("#head-toggle").getAttribute("aria-pressed"), "true");
+  await page.click("#head-toggle");
+  if (await page.locator("#head-canvas").isVisible()) await fail("the head stayed on screen after it was switched off");
+  deepStrictEqual(await page.evaluate(() => localStorage.getItem("chimera-studio:head")), "0");
+  await page.reload();
+  await waitReady("reload with the head switched off");
+  deepStrictEqual(await page.locator("#head-toggle").getAttribute("aria-pressed"), "false");
+  if (await page.locator("#head-canvas").isVisible()) await fail("the head came back after a reload with it off");
+  await page.click("#head-toggle");
+  deepStrictEqual(await page.evaluate(() => localStorage.getItem("chimera-studio:head")), "1");
+  await page.waitForSelector('#head.ready, #head.failed[data-reason="unavailable"]', { timeout: 20000 }).catch(() => null);
+  if (!(await page.locator('#head.ready, #head.failed[data-reason="unavailable"]').count())) {
+    await fail("the head did not come back after it was switched on again");
+  }
+  // the header's buttons take Enter and Space: leave the focus where the rest of the test wants it
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+
 // Drawing a lane updates the plan without synthesizing audio.
 await page.click('#lanes button[data-lane="jaw"]');
 const lane = page.locator("#lane");
