@@ -1,7 +1,7 @@
 import "./style.css";
 import { preferredLocale, setLocale, strings, translatePage, type Locale } from "./i18n.ts";
 import { Editor, type EditTool } from "./editor.ts";
-import { Renderer } from "./renderer.ts";
+import { Renderer, type RenderMode } from "./renderer.ts";
 import { FS, Player, wav } from "./audio.ts";
 import { METERS, parseMeter, DEFAULT_VOICE, LANES, emptyProject, lane, splitLyrics, type Note, type Project, type Rendered, type VoiceSettings } from "./model.ts";
 import { prune } from "./curve.ts";
@@ -25,6 +25,12 @@ let hintArea: "roll" | "lane" | null = null;
 
 const renderer = new Renderer();
 const player = new Player();
+
+/** where the header's mode switch keeps its state: a view setting, like the language */
+const MODE_KEY = "chimera-studio:render-mode";
+/** real-time rendering is the default; the last choice is remembered */
+renderer.mode = localStorage.getItem(MODE_KEY) === "offline" ? "offline" : "live";
+
 let head: Head | null = null;
 
 const editor = new Editor(
@@ -133,8 +139,13 @@ function play(from = playhead): void {
     updateStatus();
     return;
   }
-  const phrases = renderer.analysis!.phrases.map((p, i) => ({ start: p.start, plan: renderer.previews[i].live }));
-  void player.play(renderer.module, phrases, project.body, from);
+  if (renderer.mode === "offline") {
+    const { samples, origin } = renderer.mixAll(FS);
+    player.playBuffer(samples, origin, from);
+  } else {
+    const phrases = renderer.analysis!.phrases.map((p, i) => ({ start: p.start, plan: renderer.previews[i].live }));
+    void player.playLive(renderer.module, phrases, project.body, from);
+  }
   updateStatus();
 }
 
@@ -156,12 +167,37 @@ player.onEnded = () => {
 function toggle(): void {
   if (player.playing || playbackRequested) stop();
   else {
-    if (!renderer.playbackReady) void player.prepare().catch(error => player.onError(String(error)));
+    // unlock the audio context while this click still counts as the user's gesture
+    void player.unlock().catch(error => player.onError(String(error)));
     play();
   }
 }
 
 $("play").onclick = toggle;
+
+/** The header's switch: real-time rendering on, offline rendering off. */
+function setRenderMode(mode: RenderMode): void {
+  if (mode === renderer.mode) return;
+  // switching stops playback, which resumes from here once the other mode can play
+  const resuming = player.playing || playbackRequested;
+  const from = player.playing ? player.position() : playhead;
+  if (resuming) {
+    playbackRequested = false;
+    player.stop();
+    playhead = from;
+  }
+  renderer.setMode(mode);
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch (err) {
+    console.error("saving the render mode locally failed:", err);
+  }
+  updateStatus();
+  editor.invalidate();
+  if (resuming) play(from);
+}
+$("realtime-toggle").onclick = () => setRenderMode(renderer.mode === "offline" ? "live" : "offline");
+
 player.onPitch = (i, time, hz, voicing) => renderer.recordPitch(i, time, hz, voicing);
 player.onError = message => {
   playbackRequested = false;
@@ -373,9 +409,14 @@ function updateStatus(): void {
   const { done, total } = renderer.progress();
   el.dataset.done = String(done);
   el.dataset.total = String(total);
+  el.dataset.mode = renderer.mode;
+  const realtime = $<HTMLButtonElement>("realtime-toggle");
+  const on = renderer.mode === "live";
+  realtime.classList.toggle("on", on);
+  realtime.setAttribute("aria-pressed", String(on));
   $("play").textContent = player.playing || playbackRequested ? strings.pause : strings.play;
   $<HTMLButtonElement>("play").disabled = engineState !== "ready" || !project.notes.length;
-  $<HTMLButtonElement>("export").disabled = !renderer.playbackReady || !total || renderer.exporting;
+  $<HTMLButtonElement>("export").disabled = !renderer.ready || !total || renderer.exporting;
   if (engineState !== "ready") {
     el.dataset.state = engineState;
     el.textContent = engineState === "failed" ? strings.engineFailed(engineError) : strings.loading;
@@ -385,9 +426,15 @@ function updateStatus(): void {
   } else if (renderer.exporting) {
     el.dataset.state = "rendering";
     el.textContent = strings.rendering(done, total, renderer.threads);
+  } else if (!renderer.ready) {
+    el.dataset.state = "analyzing";
+    el.textContent = strings.planning;
+  } else if (!renderer.playbackReady) {
+    el.dataset.state = "rendering";
+    el.textContent = strings.rendering(done, total, renderer.threads);
   } else {
-    el.dataset.state = renderer.playbackReady ? (total ? "ready" : "empty") : "analyzing";
-    el.textContent = !renderer.playbackReady ? strings.planning : total ? strings.previewReady : strings.empty;
+    el.dataset.state = total ? "ready" : "empty";
+    el.textContent = total ? (renderer.mode === "offline" ? strings.rendered(total) : strings.previewReady) : strings.empty;
   }
 }
 
@@ -549,6 +596,7 @@ async function start(): Promise<void> {
     return;
   }
   engineState = "ready";
+  renderer.setMode(renderer.mode);
   const stored = localStorage.getItem(SAVE_KEY);
   let p: Project | null = null;
   if (stored) {

@@ -8,40 +8,43 @@
   </head>
   <body>
     <header>
-      <strong class="brand"
-        ><a href="https://github.com/HairlessVillager/chimera-studio" target="_blank" rel="noopener noreferrer">CHIMERA Studio</a></strong
-      >
-      <select id="language" data-aria="language">
-        <option value="zh-CN" lang="zh-CN">简体中文</option>
-        <option value="en" lang="en">English</option>
-        <option value="ja" lang="ja">日本語</option>
-        <option value="ko" lang="ko">한국어</option>
-        <option value="ru" lang="ru">Русский</option>
-      </select>
-      <button id="head-toggle" class="on" aria-pressed="true" data-tip="showHeadTip" data-msg="showHead"></button>
-      <span class="sep"></span>
-      <button id="play" disabled data-msg="play"></button>
-      <label>BPM <input id="bpm" type="number" min="30" max="300" step="1" /></label>
-      <label><span data-msg="meter"></span> <select id="meter"></select></label>
-      <span class="sep"></span>
-      <button id="fill" data-tip="fillTip" data-msg="fill"></button>
-      <button id="demo" data-msg="demo"></button>
-      <button id="file-menu-trigger" popovertarget="file-menu"><span data-msg="file"></span> <span aria-hidden="true">▾</span></button>
-      <div id="file-menu" popover>
-        <button id="new" popovertarget="file-menu" popovertargetaction="hide" data-msg="newProject"></button>
-        <button id="open" popovertarget="file-menu" popovertargetaction="hide" data-msg="open"></button>
-        <button id="save" popovertarget="file-menu" popovertargetaction="hide" data-msg="save"></button>
-        <button id="export" popovertarget="file-menu" popovertargetaction="hide" data-msg="exportWav"></button>
+      <div class="controls">
+        <strong class="brand"
+          ><a href="https://github.com/HairlessVillager/chimera-studio" target="_blank" rel="noopener noreferrer">CHIMERA Studio</a></strong
+        >
+        <select id="language" data-aria="language">
+          <option value="zh-CN" lang="zh-CN">简体中文</option>
+          <option value="en" lang="en">English</option>
+          <option value="ja" lang="ja">日本語</option>
+          <option value="ko" lang="ko">한국어</option>
+          <option value="ru" lang="ru">Русский</option>
+        </select>
+        <button id="head-toggle" class="on" aria-pressed="true" data-tip="showHeadTip" data-msg="showHead"></button>
+        <button id="realtime-toggle" class="on" aria-pressed="true" data-tip="realtimeTip" data-msg="renderLive"></button>
+        <span class="sep"></span>
+        <button id="play" disabled data-msg="play"></button>
+        <label>BPM <input id="bpm" type="number" min="30" max="300" step="1" /></label>
+        <label><span data-msg="meter"></span> <select id="meter"></select></label>
+        <span class="sep"></span>
+        <button id="fill" data-tip="fillTip" data-msg="fill"></button>
+        <button id="demo" data-msg="demo"></button>
+        <button id="file-menu-trigger" popovertarget="file-menu"><span data-msg="file"></span> <span aria-hidden="true">▾</span></button>
+        <div id="file-menu" popover>
+          <button id="new" popovertarget="file-menu" popovertargetaction="hide" data-msg="newProject"></button>
+          <button id="open" popovertarget="file-menu" popovertargetaction="hide" data-msg="open"></button>
+          <button id="save" popovertarget="file-menu" popovertargetaction="hide" data-msg="save"></button>
+          <button id="export" popovertarget="file-menu" popovertargetaction="hide" data-msg="exportWav"></button>
+        </div>
+        <input id="file" type="file" accept=".json,application/json" hidden />
+        <span class="sep"></span>
+        <label data-tip="genderTip"><span data-msg="gender"></span> <input id="female" type="number" min="0" max="1" step="0.1" /></label>
+        <label data-tip="childTip"><span data-msg="child"></span> <input id="child" type="number" min="0" max="1" step="0.1" /></label>
+        <label data-tip="pressureTip"><span data-msg="pressure"></span> <input id="pressure" type="number" min="3" max="16" step="0.5" /></label>
+        <label><span data-msg="tension"></span> <input id="tension" type="number" min="0" max="1" step="0.05" /></label>
+        <label><span data-msg="breath"></span> <input id="breath" type="number" min="0" max="1" step="0.05" /></label>
+        <label><span data-msg="bright"></span> <input id="bright" type="number" min="0" max="1" step="0.05" /></label>
+        <label data-tip="roughTip"><span data-msg="rough"></span> <input id="rough" type="number" min="0" max="1" step="0.05" /></label>
       </div>
-      <input id="file" type="file" accept=".json,application/json" hidden />
-      <span class="sep"></span>
-      <label data-tip="genderTip"><span data-msg="gender"></span> <input id="female" type="number" min="0" max="1" step="0.1" /></label>
-      <label data-tip="childTip"><span data-msg="child"></span> <input id="child" type="number" min="0" max="1" step="0.1" /></label>
-      <label data-tip="pressureTip"><span data-msg="pressure"></span> <input id="pressure" type="number" min="3" max="16" step="0.5" /></label>
-      <label><span data-msg="tension"></span> <input id="tension" type="number" min="0" max="1" step="0.05" /></label>
-      <label><span data-msg="breath"></span> <input id="breath" type="number" min="0" max="1" step="0.05" /></label>
-      <label><span data-msg="bright"></span> <input id="bright" type="number" min="0" max="1" step="0.05" /></label>
-      <label data-tip="roughTip"><span data-msg="rough"></span> <input id="rough" type="number" min="0" max="1" step="0.05" /></label>
       <span id="status"></span>
     </header>
     <main>

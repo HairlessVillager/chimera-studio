@@ -1,7 +1,7 @@
 /**
- * Smoke test of the built site in Chromium: edits prepare the score, playback streams audio,
- * and export synthesizes the entire song. Run `bun run build`, then
- * `bun tools/e2e.ts [url] [screenshot.png]`.
+ * Smoke test of the built site in Chromium: edits prepare the score, playback streams audio in
+ * real-time mode and plays the finished mix in offline mode, and export synthesizes the entire
+ * song. Run `bun run build`, then `bun tools/e2e.ts [url] [screenshot.png]`.
  */
 import { deepStrictEqual } from "node:assert";
 import { readFileSync } from "node:fs";
@@ -86,6 +86,35 @@ console.log(`demo: ${first!.s} in ${first!.secs.toFixed(1)} s`);
 if (await page.locator("header :is(#rewind, #undo, #redo)").count()) {
   await fail("removed controls are still in the header");
 }
+
+// The header's live-render switch sits next to the head's: on by default (audio is synthesized as
+// it plays); off renders every phrase first and then plays the finished mix. The choice outlives
+// a reload, as the language and the head's switch do.
+const realtime = page.locator("#realtime-toggle");
+deepStrictEqual(await realtime.getAttribute("aria-pressed"), "true");
+deepStrictEqual(await realtime.getAttribute("title"), "开：边播边合成（实时渲染）；关：先渲染整首再播放（离线渲染）");
+await realtime.click();
+deepStrictEqual(await realtime.getAttribute("aria-pressed"), "false");
+deepStrictEqual(await page.locator("#status").getAttribute("data-mode"), "offline");
+await waitReady("offline render");
+const phrases = await page.locator("#status").getAttribute("data-total");
+deepStrictEqual(await status(), `已渲染 ${phrases} 句`);
+deepStrictEqual(await page.locator("#status").getAttribute("data-done"), phrases);
+deepStrictEqual(await page.evaluate(() => localStorage.getItem("chimera-studio:render-mode")), "offline");
+await page.click("#play");
+deepStrictEqual(await page.locator("#play").textContent(), "暂停");
+await page.waitForTimeout(300);
+await page.click("#play");
+deepStrictEqual(await page.locator("#play").textContent(), "播放");
+await realtime.click();
+await waitReady("back to live");
+deepStrictEqual(await realtime.getAttribute("aria-pressed"), "true");
+deepStrictEqual(await page.locator("#status").getAttribute("data-mode"), "live");
+deepStrictEqual(await status(), "可实时试听");
+deepStrictEqual(await page.evaluate(() => localStorage.getItem("chimera-studio:render-mode")), "live");
+// a reload starts with an empty render cache, so later "no audio was synthesized" checks hold
+await page.reload();
+await waitReady("reload after the mode test");
 
 // The head in the roll's corner: upstream's head drawn small, its eyes and face turned to the pointer.
 await page.waitForSelector('#head.ready, #head.failed[data-reason="unavailable"]', { timeout: 20000 }).catch(() => null);

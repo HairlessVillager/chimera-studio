@@ -4,10 +4,15 @@ import type { Project } from "./model.ts";
 
 export const FS = 48000;
 
+/**
+ * The transport of both rendering modes: live phrases streamed through the audio worklet, or a
+ * finished offline mix played as one buffer. Both report song time and end the same way.
+ */
 export class Player {
   private ctx?: AudioContext;
   private loaded?: Promise<void>;
   private node?: AudioWorkletNode;
+  private src?: AudioBufferSourceNode;
   private generation = 0;
   private t0?: number;
   private from = 0;
@@ -18,7 +23,13 @@ export class Player {
   onError = (_message: string) => {};
 
   /** Unlock the audio context during the user gesture, even if analysis is still pending. */
-  async prepare() {
+  async unlock(): Promise<void> {
+    this.ctx ??= new AudioContext({ sampleRate: FS, latencyHint: "interactive" });
+    await this.ctx.resume();
+  }
+
+  /** Unlock the audio context and load the worklet: live playback needs both. */
+  async prepare(): Promise<void> {
     this.ctx ??= new AudioContext({ sampleRate: FS, latencyHint: "interactive" });
     this.loaded ??= this.ctx.audioWorklet.addModule(workletUrl).catch(error => {
       this.loaded = undefined;
@@ -27,7 +38,8 @@ export class Player {
     await Promise.all([this.loaded, this.ctx.resume()]);
   }
 
-  async play(module: WebAssembly.Module, phrases: Timeline, body: Project["body"], from: number) {
+  /** Real-time: synthesize the song as it plays. */
+  async playLive(module: WebAssembly.Module, phrases: Timeline, body: Project["body"], from: number): Promise<void> {
     this.stop();
     if (!phrases.some(p => p.start + p.plan.duration > from)) {
       this.onEnded();
@@ -69,7 +81,40 @@ export class Player {
     }
   }
 
-  stop() {
+  /** Offline: play the mix the render workers finished, from song time `from` (sample 0 is `origin`). */
+  playBuffer(samples: Float32Array, origin: number, from: number): void {
+    this.stop();
+    if (!samples.length) {
+      this.onEnded();
+      return;
+    }
+    const ctx = (this.ctx ??= new AudioContext({ sampleRate: FS, latencyHint: "interactive" }));
+    void ctx.resume();
+    const buffer = ctx.createBuffer(1, samples.length, FS);
+    buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0);
+    const at = Math.max(0, from - origin);
+    if (at >= buffer.duration) {
+      this.onEnded();
+      return;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(ctx.destination);
+    src.onended = () => {
+      if (this.src !== src) return;
+      this.src = undefined;
+      this.playing = false;
+      this.t0 = undefined;
+      this.onEnded();
+    };
+    this.src = src;
+    this.from = from;
+    this.playing = true;
+    this.t0 = ctx.currentTime;
+    src.start(0, at);
+  }
+
+  stop(): void {
     this.generation++;
     if (this.node) {
       this.node.port.postMessage("stop");
@@ -77,12 +122,23 @@ export class Player {
       this.node.port.close();
       this.node = undefined;
     }
+    if (this.src) {
+      const src = this.src;
+      this.src = undefined;
+      try {
+        src.stop();
+      } catch {
+        // already ended
+      }
+      src.disconnect();
+    }
     this.playing = false;
     this.t0 = undefined;
     this.pose = undefined;
   }
 
-  position() {
+  /** Song time (s) being heard now. */
+  position(): number {
     return this.t0 === undefined ? this.from : this.from + this.ctx!.currentTime - this.t0;
   }
 }
