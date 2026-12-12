@@ -3,8 +3,9 @@ import { preferredLocale, setLocale, strings, translatePage, type Locale } from 
 import { Editor, type EditTool } from "./editor.ts";
 import { Renderer, type RenderMode } from "./renderer.ts";
 import { FS, Player, wav } from "./audio.ts";
-import { METERS, parseMeter, DEFAULT_VOICE, LANES, emptyProject, lane, splitLyrics, type Note, type Project, type Rendered, type VoiceSettings } from "./model.ts";
+import { METERS, parseMeter, DEFAULT_VOICE, LANES, emptyProject, lane, midiName, splitLyrics, type Note, type Project, type Rendered, type VoiceSettings } from "./model.ts";
 import { prune } from "./curve.ts";
+import { noteRange, parseMidi, type MidiSong, type MidiTrack } from "./midi.ts";
 import { startHeadEngine } from "./avatar/engine.ts";
 import type { Head } from "./avatar/head.ts";
 
@@ -323,6 +324,95 @@ $<HTMLInputElement>("file").addEventListener("change", async (e) => {
   }
   (e.target as HTMLInputElement).value = "";
 });
+
+// ------------------------------------------------------------ MIDI import
+
+const midiDialog = $<HTMLDialogElement>("midi-dialog");
+const midiTrackList = $("midi-tracks");
+const midiOk = $<HTMLButtonElement>("midi-ok");
+/** the file the dialog is listing tracks of, until it closes */
+let midiSong: MidiSong | null = null;
+
+/** Replace the score with one track of a MIDI file; the voice settings stay. */
+function importMidiTrack(song: MidiSong, track: MidiTrack): void {
+  // the project's tempo range is 30–300, so an unusual MIDI tempo is clamped rather than ignored
+  const tempo = song.bpm === null ? project.bpm : Math.max(30, Math.min(300, Math.round(song.bpm)));
+  load({
+    ...emptyProject(),
+    bpm: tempo,
+    meter: song.meter ?? project.meter,
+    body: { ...project.body },
+    voice: { ...project.voice },
+    // MIDI has no lyrics: stand in the syllable a new note gets in the roll
+    notes: track.notes.map(({ start, len, midi }) => ({ start, len, midi, lyric: "啊" })),
+  });
+}
+
+/** The track picker: one radio row per track with its note count and pitch range. */
+function chooseMidiTrack(song: MidiSong): void {
+  midiSong = song;
+  midiTrackList.replaceChildren();
+  let chosen = false;
+  song.tracks.forEach((track, i) => {
+    const row = document.createElement("label");
+    row.className = "midi-track";
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "midi-track";
+    radio.value = String(i);
+    radio.disabled = track.notes.length === 0;
+    if (!radio.disabled && !chosen) {
+      radio.checked = true;
+      chosen = true;
+    }
+    const name = document.createElement("span");
+    name.className = "midi-track-name";
+    name.textContent = track.name ?? strings.midiTrack(i + 1);
+    const count = document.createElement("span");
+    count.className = "midi-track-notes";
+    count.textContent = strings.midiNotes(track.notes.length);
+    const range = noteRange(track.notes);
+    const span = document.createElement("span");
+    span.className = "midi-track-range";
+    span.textContent = range ? strings.midiRange(midiName(range[0]), midiName(range[1])) : "—";
+    row.append(radio, name, count, span);
+    midiTrackList.append(row);
+  });
+  midiOk.disabled = !chosen;
+  midiDialog.showModal();
+}
+
+$("import-midi").onclick = () => $<HTMLInputElement>("midi-file").click();
+$<HTMLInputElement>("midi-file").addEventListener("change", async (e) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  try {
+    const song = parseMidi(await file.arrayBuffer());
+    const playable = song.tracks.filter((t) => t.notes.length);
+    if (!playable.length) {
+      alert(strings.midiNoNotes);
+    } else if (song.tracks.length === 1) {
+      importMidiTrack(song, playable[0]);
+    } else {
+      chooseMidiTrack(song);
+    }
+  } catch (err) {
+    alert(strings.midiFailed(err));
+  }
+});
+$("midi-cancel").onclick = () => midiDialog.close();
+midiOk.onclick = () => {
+  const picked = midiTrackList.querySelector<HTMLInputElement>("input:checked");
+  const song = midiSong;
+  midiDialog.close();
+  if (song && picked) importMidiTrack(song, song.tracks[Number(picked.value)]);
+};
+midiDialog.addEventListener("close", () => {
+  midiSong = null;
+});
+
 $("export").onclick = async () => {
   const samples = await renderer.exportSong(FS);
   if (samples) download(wav(samples), "song.wav");
@@ -474,7 +564,7 @@ renderer.onChange = () => {
 // ------------------------------------------------------------ keys
 
 window.addEventListener("keydown", (e) => {
-  if (fillDialog.open) return;
+  if (fillDialog.open || midiDialog.open) return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l") {
     e.preventDefault();

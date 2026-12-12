@@ -30,12 +30,14 @@
         <button id="demo" data-msg="demo"></button>
         <button id="file-menu-trigger" popovertarget="file-menu"><span data-msg="file"></span> <span aria-hidden="true">▾</span></button>
         <div id="file-menu" popover>
+          <button id="import-midi" popovertarget="file-menu" popovertargetaction="hide" data-msg="importMidi"></button>
           <button id="new" popovertarget="file-menu" popovertargetaction="hide" data-msg="newProject"></button>
           <button id="open" popovertarget="file-menu" popovertargetaction="hide" data-msg="open"></button>
           <button id="save" popovertarget="file-menu" popovertargetaction="hide" data-msg="save"></button>
           <button id="export" popovertarget="file-menu" popovertargetaction="hide" data-msg="exportWav"></button>
         </div>
         <input id="file" type="file" accept=".json,application/json" hidden />
+        <input id="midi-file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden />
         <span class="sep"></span>
         <label data-tip="genderTip"><span data-msg="gender"></span> <input id="female" type="number" min="0" max="1" step="0.1" /></label>
         <label data-tip="childTip"><span data-msg="child"></span> <input id="child" type="number" min="0" max="1" step="0.1" /></label>
@@ -77,6 +79,12 @@
       </label>
       <textarea id="fill-text" data-aria="lyric" autofocus rows="5" data-placeholder="sample"></textarea>
       <div class="buttons"><button id="fill-cancel" data-msg="cancel"></button><button id="fill-ok" class="primary" data-msg="apply"></button></div>
+    </dialog>
+    <dialog id="midi-dialog" aria-labelledby="midi-title">
+      <h2 id="midi-title" data-msg="midiTitle"></h2>
+      <p data-msg="midiHelp"></p>
+      <div id="midi-tracks" role="radiogroup" aria-labelledby="midi-title"></div>
+      <div class="buttons"><button id="midi-cancel" data-msg="cancel"></button><button id="midi-ok" class="primary" data-msg="importAction"></button></div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

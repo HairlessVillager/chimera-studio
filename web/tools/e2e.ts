@@ -7,6 +7,24 @@ import { deepStrictEqual } from "node:assert";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 
+/** A small format-1 MIDI file: two named tracks at 120 bpm (Piano C4–G4, Lead C5–D5). */
+function midiFile(): Uint8Array {
+  const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
+  const u32 = (n: number) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+  const vlq = (n: number): number[] => {
+    const out = [n & 0x7f];
+    while ((n = Math.floor(n / 128))) out.unshift((n & 0x7f) | 0x80);
+    return out;
+  };
+  const chunk = (id: string, body: number[]) => [...ascii(id), ...u32(body.length), ...body];
+  const name = (text: string) => [0x00, 0xff, 0x03, ...vlq(text.length), ...ascii(text)];
+  const note = (pitch: number, ticks: number) => [0x00, 0x90, pitch, 0x64, ...vlq(ticks), 0x80, pitch, 0x40];
+  const end = [0x00, 0xff, 0x2f, 0x00];
+  const piano = [...name("Piano"), 0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, ...note(60, 480), ...note(64, 480), ...note(67, 480), ...end];
+  const lead = [...name("Lead"), ...note(72, 960), ...note(74, 960), ...end];
+  return new Uint8Array([...ascii("MThd"), ...u32(6), 0, 1, 0, 2, 0x01, 0xe0, ...chunk("MTrk", piano), ...chunk("MTrk", lead)]);
+}
+
 const url = process.argv[2] ?? "https://studio.test/";
 const shot = process.argv[3] ?? (process.env.TEMP ?? "/tmp") + "/studio-e2e.png";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--autoplay-policy=no-user-gesture-required"] });
@@ -397,6 +415,33 @@ deepStrictEqual(bytes.toString("ascii", 0, 4), "RIFF");
 if (bytes.readUInt32LE(40) < 5 * 48000 * 2) await fail("incomplete WAV");
 const tail = new Int16Array(bytes.buffer, bytes.byteOffset + 44 + 48000 * 9, 24000);
 if (!tail.some(sample => Math.abs(sample) > 100)) await fail("second phrase is silent");
+
+// Importing a MIDI file: the first File item opens the picker; several tracks ask which one,
+// showing each track's note count and pitch range.
+const midiChooser = page.waitForEvent("filechooser");
+// exporting disables its own button, which can leave the menu open: do not toggle it shut
+if (!(await page.locator("#file-menu:popover-open").count())) await page.click("#file-menu-trigger");
+await page.waitForSelector("#file-menu:popover-open");
+deepStrictEqual(await page.locator("#file-menu button").first().textContent(), "Import MIDI");
+await page.click("#import-midi");
+await (await midiChooser).setFiles({ name: "two-tracks.mid", mimeType: "audio/midi", buffer: Buffer.from(midiFile()) });
+await page.waitForSelector("#midi-dialog[open]");
+deepStrictEqual(await page.locator("#midi-tracks .midi-track-name").allTextContents(), ["Piano", "Lead"]);
+deepStrictEqual(await page.locator("#midi-tracks .midi-track-notes").allTextContents(), ["3 notes", "2 notes"]);
+deepStrictEqual(await page.locator("#midi-tracks .midi-track-range").allTextContents(), ["Range C4–G4", "Range C5–D5"]);
+deepStrictEqual(await page.locator("#midi-dialog input:checked").getAttribute("value"), "0");
+await page.locator("#midi-dialog input[value='1']").check();
+await page.click("#midi-ok");
+await page.waitForFunction(() => JSON.parse(localStorage.getItem("chimera-studio:project")!).notes.length === 2);
+const imported = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-studio:project")!));
+deepStrictEqual(imported.notes, [
+  { start: 0, len: 2, midi: 72, lyric: "啊" },
+  { start: 2, len: 2, midi: 74, lyric: "啊" },
+]);
+deepStrictEqual([imported.bpm, imported.meter], [120, "4/4"]);
+await waitReady("MIDI import");
+console.log("MIDI import: picked the second of two tracks");
+
 if (errors.length) await fail(`console errors`);
 console.log(`ok, screenshot ${shot}`);
 await browser.close();
