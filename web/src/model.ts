@@ -154,6 +154,7 @@ export const LANES: Lane[] = [
   { id: "tension", unit: "", lo: 0, hi: 1, digits: 2, group: "general", default: (v) => v.tension },
   { id: "breathiness", unit: "", lo: 0, hi: 1, digits: 2, group: "general", default: (v) => v.breathiness },
   { id: "brightness", unit: "", lo: 0, hi: 1, digits: 2, group: "general", default: (v) => v.brightness },
+  { id: "roughness", unit: "", lo: 0, hi: 1, digits: 2, group: "general", default: (v) => v.roughness },
   { id: "vibrato", unit: "cents", lo: 0, hi: 150, digits: 0, group: "general", default: () => 0 },
   { id: "vibratoRate", unit: "Hz", lo: 2, hi: 7, digits: 1, group: "general", default: () => 4 },
   artic("jaw"),

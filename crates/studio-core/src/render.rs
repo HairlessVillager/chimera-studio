@@ -6,7 +6,7 @@
 //! - **pitch**: F0 override gestures (one every few ms, strength far above the plan's) set the
 //!   absolute pitch; the plan's own bends/vibrato still sing where the curve is absent. The voice's
 //!   vibrato lane modulates on top of it;
-//! - **pressure, tension, breathiness, brightness, vibrato depth and rate**: `set_source`, every
+//! - **pressure, tension, breathiness, brightness, roughness, vibrato depth and rate**: `set_source`, every
 //!   control step. The plan's vibrato gestures are removed (they'd override the depth on held
 //!   vowels), so the voice's vibrato is the lanes' alone: none where nothing is drawn. The glottis
 //!   makes it;
@@ -255,6 +255,7 @@ fn source_at(v: &VoiceSettings, lanes: &[(&'static str, Curve)], t: f64) -> Sour
     let tension = at(params::TENSION).map_or(v.tension, |(x, w)| blend(x, w, v.tension).clamp(0.0, 1.0));
     let breathiness = at(params::BREATHINESS).map_or(v.breathiness, |(x, w)| blend(x, w, v.breathiness).clamp(0.0, 1.0));
     let brightness = at(params::BRIGHTNESS).map_or(v.brightness, |(x, w)| blend(x, w, v.brightness).clamp(0.0, 1.0));
+    let roughness = at(params::ROUGHNESS).map_or(v.roughness, |(x, w)| blend(x, w, v.roughness).clamp(0.0, 1.0));
     let depth = at(params::VIBRATO).map_or(0.0, |(x, w)| (w * x).clamp(0.0, MAX_VIBRATO));
     let rate = at(params::VIBRATO_RATE).map_or(DEFAULT_RATE, |(x, w)| blend(x, w, DEFAULT_RATE)).clamp(MIN_RATE, MAX_RATE);
     SourcePatch {
@@ -262,6 +263,7 @@ fn source_at(v: &VoiceSettings, lanes: &[(&'static str, Curve)], t: f64) -> Sour
         tension: Some(tension),
         breathiness: Some(breathiness),
         brightness: Some(brightness),
+        roughness: Some(roughness),
         vibrato_depth: Some(depth),
         vibrato_rate: Some(rate),
         ..Default::default()

@@ -95,6 +95,10 @@ pwsh scripts/dev.ps1
 脚本会把 `.tools\bun` 加进 `PATH`、把 Bun 缓存指到 `.bun-cache`、必要时 `bun install`，
 然后在 `web/` 里执行 `bun run dev`。
 
+也可以直接双击仓库根目录的 `start-dev.cmd`：它用 `pwsh`（没装就用 Windows PowerShell）做同样的事，
+并在 <http://127.0.0.1:5318/> 能连上之后自动打开浏览器；启动失败时窗口会停住，方便看报错。
+开发服务器已经在运行时，双击只打开浏览器，不会再起一个。
+
 任何平台也可以手动：
 
 ```sh
@@ -184,6 +188,7 @@ pwsh scripts/preview.ps1
 |---|---|
 | `scripts/setup.ps1` | Windows 一次性配置：检查 Rust/wasm 目标、拉取上游 submodule、检查 `vendor/`，安装网页依赖 |
 | `scripts/dev.ps1` | Windows 开发服务器（等价 `cd web && bun run dev`，端口 5318） |
+| `start-dev.cmd` | 双击开发：启动开发服务器，就绪后自动打开浏览器（根目录） |
 | `scripts/build.ps1` | Windows 静态构建（等价 `cd web && bun run build`，产物 `web/dist`） |
 | `scripts/preview.ps1` | 预览已构建的 `web/dist`（端口 5319） |
 | `scripts/env.ps1` | 上面几个脚本共用的环境（Bun、缓存、工具链检查），不单独运行 |
@@ -238,7 +243,7 @@ bun tools/e2e.ts http://127.0.0.1:5319/ e2e.png
 
 | 分组 | 参数 | 作用方式 |
 |---|---|---|
-| 常规 | 音高（下方轨道显示音分偏移）、气压（cmH₂O）、张力、气声、明亮度 | 曲线是绝对值，每个控制步（64 个样本）精确生效 |
+| 常规 | 音高（下方轨道显示音分偏移）、气压（cmH₂O）、张力、气声、明亮度、粗糙度 | 曲线是绝对值，每个控制步（64 个样本）精确生效 |
 | 颤音 | 颤音幅度（音分，0 = 不颤）、颤音频率（Hz） | 同上，由声门自己的颤音产生。没有内置颤音：不画幅度就不颤 |
 | 发音器官 | 开口、唇开合、唇前突、唇展、舌位前后/高低、舌尖前后/高低、卷舌、舌根、鼻音、喉位、会厌、室带 | 直接替换引擎混合后的器官目标；器官仍按自身的惯性运动 |
 

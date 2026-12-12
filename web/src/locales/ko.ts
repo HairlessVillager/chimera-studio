@@ -73,6 +73,7 @@ export const ko: Messages = {
     tension: { label: "성대 긴장도", hint: "성대 긴장도의 절댓값(0~1)" },
     breathiness: { label: "숨소리", hint: "숨소리 강도의 절댓값(0~1)" },
     brightness: { label: "밝기", hint: "음색 밝기의 절댓값(0~1)" },
+    roughness: { label: "거칠기", hint: "거칠기의 절댓값(0~1): 떨림과 쉰 소리" },
     vibrato: { label: "비브라토 깊이", hint: "센트 단위의 깊이(0이면 꺼짐)" },
     vibratoRate: { label: "비브라토 속도", hint: "주파수(Hz)" },
     jaw: { label: "턱 벌림", hint: "값이 클수록 턱을 더 벌립니다" },

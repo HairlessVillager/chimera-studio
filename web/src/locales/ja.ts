@@ -73,6 +73,7 @@ export const ja: Messages = {
     tension: { label: "声帯の張り", hint: "声帯の張りの絶対値（0～1）" },
     breathiness: { label: "息の成分", hint: "息の成分の絶対値（0～1）" },
     brightness: { label: "明るさ", hint: "音色の明るさの絶対値（0～1）" },
+    roughness: { label: "ざらつき", hint: "ざらつきの絶対値（0～1）：揺らぎとしゃがれ声" },
     vibrato: { label: "ビブラートの深さ", hint: "深さをセントで指定（0で無効）" },
     vibratoRate: { label: "ビブラートの速さ", hint: "周波数（Hz）" },
     jaw: { label: "顎の開き", hint: "値が大きいほど顎が開きます" },

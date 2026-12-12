@@ -15,13 +15,15 @@ pub const TENSION: &str = "tension";
 pub const BREATHINESS: &str = "breathiness";
 /// Absolute brightness (0..1).
 pub const BRIGHTNESS: &str = "brightness";
+/// Absolute roughness (0..1): jitter, shimmer, period doubling.
+pub const ROUGHNESS: &str = "roughness";
 /// Absolute vibrato depth (cents, 0 = none).
 pub const VIBRATO: &str = "vibrato";
 /// Absolute vibrato rate (Hz).
 pub const VIBRATO_RATE: &str = "vibratoRate";
 
 /// The source lanes, applied at control rate through the voice's public source settings.
-pub const SOURCE_LANES: [&str; 7] = [PRESSURE, LOUDNESS, TENSION, BREATHINESS, BRIGHTNESS, VIBRATO, VIBRATO_RATE];
+pub const SOURCE_LANES: [&str; 8] = [PRESSURE, LOUDNESS, TENSION, BREATHINESS, BRIGHTNESS, ROUGHNESS, VIBRATO, VIBRATO_RATE];
 
 /// An articulator lane: its id is the engine's articulator name (`jaw`, `tbX`, `velum`, ...), and its
 /// value is the absolute target position, in the engine's units.

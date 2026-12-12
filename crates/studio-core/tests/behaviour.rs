@@ -182,3 +182,20 @@ fn the_vibrato_lanes_set_its_depth_and_rate() {
     let (_, hz) = wobble(&fast);
     assert!((6.0..8.0).contains(&hz), "rate above maximum should produce 7 Hz vibrato at {hz} Hz");
 }
+
+/// How much the level jumps from frame to frame, against its mean: the shimmer the voice's own
+/// roughness adds, plus whatever the vowel does.
+fn frame_jump(r: &Rendered) -> f64 {
+    let h = held(r);
+    let x = &r.level[h];
+    let m = mean(x);
+    x.windows(2).map(|w| (w[1] - w[0]).abs() as f64).sum::<f64>() / (x.len() - 1) as f64 / m
+}
+
+#[test]
+fn the_roughness_lane_adds_jitter_and_shimmer() {
+    let (_, base) = one_phrase(serde_json::json!({}));
+    let (_, rough) = one_phrase(serde_json::json!({"roughness": [[0, 1.0], [4, 1.0]]}));
+    let (lo, hi) = (frame_jump(&base), frame_jump(&rough));
+    assert!(hi > lo * 1.5, "level jumps {hi} at roughness 1 against {lo} at the voice's 0.1");
+}
